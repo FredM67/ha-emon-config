@@ -1,4 +1,4 @@
-## What's new in v1.9.0-beta.1
+## What's new in v1.9.0
 
 ### Vue 3
 
