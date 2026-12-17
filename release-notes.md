@@ -1,4 +1,4 @@
-## What's new in v1.8.9-beta.1
+## What's new in v1.8.9
 
 ### Commands are sent one at a time
 
