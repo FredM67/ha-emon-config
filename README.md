@@ -52,7 +52,7 @@ A Home Assistant integration that provides a web-based configuration interface f
 
 - Home Assistant 2023.1.0 or newer
 - **ESPHome Integration** installed in Home Assistant (Settings > Devices & Services > Add Integration > ESPHome)
-- An **emonWifi** (ESP32-C3 Mini) added to the ESPHome integration and showing as "Online"
+- An [**emonWifi**](https://github.com/openenergymonitor/emonWiFi) (ESP32-C3 Mini) added to the ESPHome integration and showing as "Online". Can be purchased from the [OpenEnergyMonitor shop](https://shop.openenergymonitor.com/emonwifi/)
 - ESPHome firmware on the emonWifi with the built-in `emontx` component **and** the [`emontx_ha_bridge`](https://github.com/FredM67/esphome/tree/emontx-ha-bridge) external component configured
 - An emonTx/emonPi device connected to the emonWifi via UART
 
