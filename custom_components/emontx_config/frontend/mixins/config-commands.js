@@ -2,14 +2,71 @@
  * Config Commands Mixin
  * Handles device configuration commands and settings
  */
+
+// Minimum time between a command that expects no answer and the next one
+const COMMAND_GAP_MS = 300;
+
+// End of the 'l' dump. emon32: "All settings saved." / "There are unsaved changes..."
+// then "Locked." / "Unlocked."; old emonTx (avrdb): its last line is "json = on|off"
+// (emon32 prints a json line too, but after "hardware = emonPi3").
+function isConfigDumpEnd(line, hardware) {
+    return /All settings saved\.|There are unsaved changes|^\s*(un)?locked\.\s*$/i.test(line) ||
+        (hardware !== 'emonPi3' && /^json = (on|off)\s*$/.test(line));
+}
+
 const ConfigCommandsMixin = {
     methods: {
-        // Command sending
-        writeToStream(cmd) {
-            if (!this.deviceName || (!this.hass && !this.ws)) {
-                this.log('Not connected', 'error');
-                return;
-            }
+        // Every command goes through one queue. Both firmwares have a single command
+        // buffer: a command arriving before the previous one has been handled is
+        // merged into it ("s" + "ol" = "sol", #27). So a command is only sent once
+        // the previous one has answered or, if it expects no answer, COMMAND_GAP_MS
+        // after it was sent.
+        //   expect:  text to find, RegExp, function(line) -> bool, or 'list-end'
+        //            (the [end] marker of 'ol'/'on')
+        //   wait:    function returning a promise, for a custom waiter (calibration)
+        //   timeout: ms to wait for the answer
+        // Resolves with the matching line (or the waiter's result, or null without
+        // an expected answer); rejects on timeout or a "> Error:" line. A failed
+        // command does not stop the queue.
+        sendCommand(cmd, { expect = null, wait = null, timeout = 5000 } = {}) {
+            const device = this.deviceName;
+            const run = async () => {
+                // Queued for a device the user has switched away from: drop it
+                if (this.deviceName !== device) {
+                    if (expect || wait) throw new Error('Device changed');
+                    return null;
+                }
+                if (!this.canTransmit()) {
+                    this.log('Not connected', 'error');
+                    if (expect || wait) throw new Error('Not connected');
+                    return null;
+                }
+                // Register the waiter before sending, so a fast answer is not missed
+                let waiter = null;
+                if (wait) waiter = wait();
+                else if (expect === 'list-end') waiter = this.waitForListEnd(timeout);
+                else if (expect) waiter = this.waitForResponse(expect, timeout);
+                this.transmit(cmd);
+                if (waiter) return await waiter;
+                await new Promise(resolve => setTimeout(resolve, COMMAND_GAP_MS));
+                return null;
+            };
+            const result = (this._commandQueue || Promise.resolve()).then(run, run);
+            this._commandQueue = result.catch(() => {});
+            return result;
+        },
+
+        // Kept as the name every caller uses; queued like any command
+        writeToStream(cmd, options) {
+            return this.sendCommand(cmd, options);
+        },
+
+        canTransmit() {
+            return !!(this.deviceName && (this.hass || this.ws));
+        },
+
+        // Low level: sends at once, no queue. Use sendCommand/writeToStream instead.
+        transmit(cmd) {
             this.log('TX: ' + cmd, 'sent');
 
             if (this.hass && this.hass.callService) {
@@ -35,7 +92,9 @@ const ConfigCommandsMixin = {
             this.failedVcalMessages = {};
             this.failedOpaIndices = [];
             this.failedOpaMessages = {};
-            this.writeToStream('l');
+            const dumpDone = this.writeToStream('l', {
+                expect: line => isConfigDumpEnd(line, this.device.hardware)
+            }).catch(() => null);  // no end marker (old firmware): carry on after the timeout
 
             // Start a no-response timeout
             this.noResponse = false;
@@ -47,17 +106,18 @@ const ConfigCommandsMixin = {
                 }
             }, 10000);
 
-            // Load both found sensors (ol) and saved sensors (on) after config is received
-            // Wait for list end markers instead of using arbitrary timeouts
-            setTimeout(async () => {
+            // Then the found (ol) and saved (on) 1-Wire sensors: emon32 only, the old
+            // emonTx firmware has no 'o' commands
+            await dumpDone;
+            if (this.device.hardware === 'emonPi3') {
                 await this.listTempSensors();  // 'ol' - found sensors on bus
                 await this.listSavedTempSensors(true);  // 'on' - saved sensors in NVM, then reconcile
+            }
 
-                // Update originalDevice after lists are fully received to clear pending changes
-                if (this.configReceived) {
-                    this.originalDevice = JSON.parse(JSON.stringify(this.device));
-                }
-            }, 500);
+            // Update originalDevice once everything is received, to clear pending changes
+            if (this.configReceived) {
+                this.originalDevice = JSON.parse(JSON.stringify(this.device));
+            }
         },
 
         async applyAllChanges() {
@@ -103,22 +163,9 @@ const ConfigCommandsMixin = {
                 }
 
                 try {
-                    // Get the acknowledgment pattern for this change type
+                    // Send the command and wait for its acknowledgment (if one is defined)
                     const ackPattern = this.getAckPattern(change);
-                    const responsePromise = ackPattern ? this.waitForResponse(ackPattern) : null;
-
-                    // Send the command
-                    this.applyChange(change);
-
-                    // Wait for acknowledgment if pattern is defined
-                    if (responsePromise) {
-                        await responsePromise;
-                    }
-
-                    // Add delay after tempSlot changes to let serial buffer clear
-                    if (change.type === 'tempSlot') {
-                        await new Promise(resolve => setTimeout(resolve, 300));
-                    }
+                    await this.applyChange(change, ackPattern ? { expect: ackPattern } : undefined);
 
                     this.log(`Applied: ${this.getChangeLabel(change)}`, 'info');
                     successfulChanges.push(change);
@@ -314,51 +361,38 @@ const ConfigCommandsMixin = {
             }
         },
 
-        applyChange(change) {
+        applyChange(change, options) {
             switch (change.type) {
                 case 'vchannel':
-                    this.setVchannel(change.index);
-                    break;
+                    return this.setVchannel(change.index, options);
                 case 'ichannel':
-                    this.setIcal(change.index);
-                    break;
+                    return this.setIcal(change.index, options);
                 case 'opa':
-                    this.setOpa(change.index);
-                    break;
+                    return this.setOpa(change.index, options);
                 case 'radio':
-                    this.setRadio();
-                    break;
+                    return this.setRadio(options);
                 case 'rfNode':
-                    this.setRfNode();
-                    break;
+                    return this.setRfNode(options);
                 case 'rfGroup':
-                    this.setRfGroup();
-                    break;
+                    return this.setRfGroup(options);
                 case 'rf433Toggle':
-                    this.setRf433Toggle();
-                    break;
+                    return this.setRf433Toggle(options);
                 case 'rfPower':
-                    this.setRfPower();
-                    break;
+                    return this.setRfPower(options);
                 case 'datalog':
-                    this.setDatalog();
-                    break;
+                    return this.setDatalog(options);
                 case 'json':
-                    this.setJson();
-                    break;
+                    return this.setJson(options);
                 case 'vcal':
-                    this.setVcal();
-                    break;
+                    return this.setVcal(options);
                 case 'pulse':
-                    this.setPulse();
-                    break;
+                    return this.setPulse(options);
                 case 'serial':
-                    this.setSerialMode();
-                    break;
+                    return this.setSerialMode(options);
                 case 'tempSlot':
-                    this.applyTempSensorSlot(change.addr, change.slot);
-                    break;
+                    return this.applyTempSensorSlot(change.addr, change.slot, options);
             }
+            return Promise.resolve(null);
         },
 
         changeValuesValid(change) {
@@ -423,26 +457,30 @@ const ConfigCommandsMixin = {
             }
         },
 
-        setVchannel(i) {
+        setVchannel(i, options) {
+            let sent = Promise.resolve(null);
             const active = this.device.vchannels[i].active ? 1 : 0;
             const vcal = parseFloat(this.device.vchannels[i].vcal).toFixed(2);
             const vphase = parseFloat(this.device.vchannels[i].vphase || 0).toFixed(2);
-            this.writeToStream('k' + (i + 1) + ' ' + active + ' ' + vcal + ' ' + vphase);
+            sent = this.writeToStream('k' + (i + 1) + ' ' + active + ' ' + vcal + ' ' + vphase, options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setIcal(i) {
+        setIcal(i, options) {
+            let sent = Promise.resolve(null);
             const ical = parseFloat(this.device.ichannels[i].ical).toFixed(2);
             const ilead = parseFloat(this.device.ichannels[i].ilead || 0).toFixed(2);
             if (this.device.hardware === 'emonPi3') {
                 const active = this.device.ichannels[i].active ? 1 : 0;
-                this.writeToStream('k' + (i + 4) + ' ' + active + ' ' + ical + ' ' + ilead + ' ' + this.device.ichannels[i].vchan1 + ' ' + this.device.ichannels[i].vchan2);
+                sent = this.writeToStream('k' + (i + 4) + ' ' + active + ' ' + ical + ' ' + ilead + ' ' + this.device.ichannels[i].vchan1 + ' ' + this.device.ichannels[i].vchan2, options);
             } else {
-                this.writeToStream('k' + (i + 1) + ' ' + ical + ' ' + ilead);
+                sent = this.writeToStream('k' + (i + 1) + ' ' + ical + ' ' + ilead, options);
             }
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
         waitForResponse(pattern, timeout = 5000) {
@@ -454,9 +492,9 @@ const ConfigCommandsMixin = {
 
                 this.pendingResponse = {
                     pattern: pattern,
-                    resolve: () => {
+                    resolve: (line) => {
                         clearTimeout(timeoutId);
-                        resolve();
+                        resolve(line);
                     },
                     reject: (errorLine) => {
                         clearTimeout(timeoutId);
@@ -520,9 +558,7 @@ const ConfigCommandsMixin = {
 
                     // Send command and wait for iCal acknowledgment (only sent if config accepted)
                     try {
-                        const responsePromise = this.waitForResponse(`iCal${ctNum} =`);
-                        this.setIcal(idx);
-                        await responsePromise;
+                        await this.setIcal(idx, { expect: `iCal${ctNum} =` });
                         this.log(`Configured CT ${ctNum} (${i + 1}/${total})`, 'info');
                         // Update originalDevice so this channel is no longer shown as pending
                         if (this.originalDevice && this.originalDevice.ichannels) {
@@ -577,9 +613,9 @@ const ConfigCommandsMixin = {
                 this.autoCalibrationProgress = { ...this.autoCalibrationProgress, current: i, currentLabel: `${channel.label} (input ${channel.commandIndex})` };
 
                 try {
-                    const responsePromise = this.waitForCalibration(channel.commandIndex, channel.label);
-                    this.writeToStream(`i${channel.commandIndex} a ${reference.toFixed(2)}`);
-                    const result = await responsePromise;
+                    const result = await this.writeToStream(`i${channel.commandIndex} a ${reference.toFixed(2)}`, {
+                        wait: () => this.waitForCalibration(channel.commandIndex, channel.label)
+                    });
                     results.push({ commandIndex: channel.commandIndex, label: channel.label, success: true, measured: result.measured, actual: result.actual, newCalibration: result.newCalibration, unit: calibration.mode === 'voltage' ? 'V' : 'A' });
                     this.log(`Calibration complete for ${channel.label}: ${result.newCalibration}`, 'info');
                 } catch (e) {
@@ -644,77 +680,98 @@ const ConfigCommandsMixin = {
             }
         },
 
-        setRadio() {
-            this.writeToStream('w' + (this.device.RF ? 1 : 0));
+        setRadio(options) {
+            let sent = Promise.resolve(null);
+            sent = this.writeToStream('w' + (this.device.RF ? 1 : 0), options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setRfNode() {
-            this.writeToStream('n' + Math.round(this.device.rfNode));
+        setRfNode(options) {
+            let sent = Promise.resolve(null);
+            sent = this.writeToStream('n' + Math.round(this.device.rfNode), options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setRfGroup() {
-            this.writeToStream('g' + Math.round(this.device.rfGroup));
+        setRfGroup(options) {
+            let sent = Promise.resolve(null);
+            sent = this.writeToStream('g' + Math.round(this.device.rfGroup), options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setRf433Toggle() {
+        setRf433Toggle(options) {
+            let sent = Promise.resolve(null);
             // x command: x0 = 433.92 MHz, x1 = 433.00 MHz
-            this.writeToStream('x' + (this.device.rf433High ? '1' : '0'));
+            sent = this.writeToStream('x' + (this.device.rf433High ? '1' : '0'), options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setRfPower() {
+        setRfPower(options) {
+            let sent = Promise.resolve(null);
             const power = Math.max(0, Math.min(31, Math.round(this.device.rfPower)));
-            this.writeToStream('p' + power);
+            sent = this.writeToStream('p' + power, options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
         // Old emonTx firmware (avrdb): "k0 <vCal>" sets the calibration of every voltage input
-        setVcal() {
-            this.writeToStream('k0 ' + Number(this.device.vcal).toFixed(2));
+        setVcal(options) {
+            let sent = Promise.resolve(null);
+            sent = this.writeToStream('k0 ' + Number(this.device.vcal).toFixed(2), options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
         // Old emonTx firmware (avrdb): "m1 <period>" / "m0 <period>". The firmware also
         // stores the period when switching off, so always send it
-        setPulse() {
+        setPulse(options) {
+            let sent = Promise.resolve(null);
             const period = Math.round(Number(this.device.pulsePeriod)) || 0;
-            this.writeToStream('m' + (this.device.pulse ? 1 : 0) + ' ' + period);
+            sent = this.writeToStream('m' + (this.device.pulse ? 1 : 0) + ' ' + period, options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setDatalog() {
-            this.writeToStream('d' + parseFloat(this.device.datalog));
+        setDatalog(options) {
+            let sent = Promise.resolve(null);
+            sent = this.writeToStream('d' + parseFloat(this.device.datalog), options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setJson() {
-            this.writeToStream('j' + this.device.json);
+        setJson(options) {
+            let sent = Promise.resolve(null);
+            sent = this.writeToStream('j' + this.device.json, options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setSerialMode() {
+        setSerialMode(options) {
+            let sent = Promise.resolve(null);
             const levelMap = { 'off': 0, 'normal': 1, 'verbose': 2 };
             const level = levelMap[this.device.serial];
             if (level !== undefined) {
-                this.writeToStream('c' + level);
+                sent = this.writeToStream('c' + level, options);
             }
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        setOpa(idx) {
+        setOpa(idx, options) {
+            let sent = Promise.resolve(null);
             const opa = this.device.opa[idx];
             const channel = idx + 1;
             const active = opa.active ? 1 : 0;
@@ -722,28 +779,27 @@ const ConfigCommandsMixin = {
             const pullUp = opa.pullUp ? 1 : 0;
             const period = Math.round(opa.period) || 0;
 
-            this.writeToStream('m' + channel + ' ' + active + ' ' + funcChar + ' ' + pullUp + ' ' + period);
+            sent = this.writeToStream('m' + channel + ' ' + active + ' ' + funcChar + ' ' + pullUp + ' ' + period, options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
-        scanTempSensors() {
+        async scanTempSensors() {
             this.device.tempSensors = [];  // Clear found sensors
             this.tempScanLoading = true;
-            this.writeToStream('of');
             this.log('Scanning for temperature sensors...', 'info');
-            setTimeout(() => {
-                this.listTempSensors();
-                this.tempScanLoading = false;
-            }, 2000);
+            // The firmware rescans the bus right after handling 'of', before it reads
+            // the next command, so 'ol' lists the result of this scan
+            await this.writeToStream('of', { expect: 'Searching for 1-Wire devices' }).catch(() => null);
+            await this.listTempSensors();
+            this.tempScanLoading = false;
         },
 
         async listTempSensors() {
             this.device.tempSensors = [];  // Clear before fetching new list
-            const listEndPromise = this.waitForListEnd();
-            this.writeToStream('ol');
             try {
-                await listEndPromise;
+                await this.writeToStream('ol', { expect: 'list-end' });
             } catch (e) {
                 this.log('List sensors timeout', 'warning');
             }
@@ -751,10 +807,8 @@ const ConfigCommandsMixin = {
 
         async listSavedTempSensors(reconcileAfter = false) {
             this.device.savedTempSensors = [];
-            const listEndPromise = this.waitForListEnd();
-            this.writeToStream('on');
             try {
-                await listEndPromise;
+                await this.writeToStream('on', { expect: 'list-end' });
                 // Only reconcile on initial load, not after every refresh
                 if (reconcileAfter) {
                     this.reconcileTempSensorSlots();
@@ -799,7 +853,7 @@ const ConfigCommandsMixin = {
         },
 
         async doSaveTempMapping() {
-            this.writeToStream('oh');
+            await this.writeToStream('oh', { expect: '1-Wire addresses saved to config' }).catch(() => null);
             this.changes = true;
             this.hasUnsavedChanges = true;
             this.log('Temperature sensor mapping saved', 'info');
@@ -811,11 +865,9 @@ const ConfigCommandsMixin = {
 
         async clearTempSlot(slot) {
             const ackPattern = `Cleared saved 1-Wire address for channel ${slot}`;
-            const responsePromise = this.waitForResponse(ackPattern);
-            this.writeToStream('oc' + slot);
             this.log(`Clearing temperature slot T${slot}...`, 'info');
             try {
-                await responsePromise;
+                await this.writeToStream('oc' + slot, { expect: ackPattern });
                 this.log(`Cleared slot T${slot}`, 'info');
                 this.changes = true;
                 this.hasUnsavedChanges = true;
@@ -829,11 +881,9 @@ const ConfigCommandsMixin = {
 
         async clearAllTempSlots() {
             const ackPattern = 'Cleared all saved 1-Wire addresses';
-            const responsePromise = this.waitForResponse(ackPattern);
-            this.writeToStream('oca');
             this.log('Clearing all temperature slot assignments...', 'info');
             try {
-                await responsePromise;
+                await this.writeToStream('oca', { expect: ackPattern });
                 this.log('Cleared all slots', 'info');
                 this.changes = true;
                 this.hasUnsavedChanges = true;
@@ -866,12 +916,14 @@ const ConfigCommandsMixin = {
             }
         },
 
-        applyTempSensorSlot(addr, slot) {
+        applyTempSensorSlot(addr, slot, options) {
+            let sent = Promise.resolve(null);
             // Send the actual command to assign sensor to the specified slot
             const bytes = addr.replace(/:/g, ' ').trim();
-            this.writeToStream('o' + slot + ' ' + bytes);
+            sent = this.writeToStream('o' + slot + ' ' + bytes, options);
             this.changes = true;
             this.hasUnsavedChanges = true;
+            return sent;
         },
 
         // Command lock (firmware 'emonlock'/'emonunlock').
@@ -914,10 +966,11 @@ const ConfigCommandsMixin = {
             // writes the EEPROM is merged into 's' ("sol"), so neither runs (#27)
             // emon32: "> Saving configuration to NVM... Done!" / "> No changes to save."
             // old emonTx (avrdb): "Done. New config saved to EEPROM"
-            const saved = this.waitForResponse(/Saving configuration to NVM\.\.\. Done|No changes to save|New config saved to EEPROM/, 10000);
-            this.writeToStream('s');
             try {
-                await saved;
+                await this.writeToStream('s', {
+                    expect: /Saving configuration to NVM\.\.\. Done|No changes to save|New config saved to EEPROM/,
+                    timeout: 10000
+                });
             } catch (e) {
                 const msg = e.message && e.message.includes('> Error:')
                     ? e.message.replace(/^.*>\s*Error:\s*/, '').trim()
@@ -929,25 +982,31 @@ const ConfigCommandsMixin = {
             this.hasUnsavedChanges = false;
             this.log('Configuration saved!', 'info');
             // Refresh both found and saved sensors lists to update status indicators
-            // After save, NVM matches runtime so no reconciliation needed
-            await this.listTempSensors();
-            await this.listSavedTempSensors();
+            // (emon32 only). After save, NVM matches runtime so no reconciliation needed
+            if (this.device.hardware === 'emonPi3') {
+                await this.listTempSensors();
+                await this.listSavedTempSensors();
+            }
         },
 
         resetDefaults() {
             if (confirm('Reset all settings to default values?')) {
-                this.writeToStream('r');
                 this.changes = true;
                 this.hasUnsavedChanges = true;
-                setTimeout(() => this.loadConfig(), 1000);
+                // emon32 answers "> Restored default values."; the old emonTx firmware
+                // wipes its EEPROM and restarts instead (no answer)
+                this.writeToStream('r', { expect: 'Restored default values', timeout: 3000 })
+                    .catch(() => null)
+                    .then(() => this.loadConfig());
             }
         },
 
         restoreSaved() {
-            this.writeToStream('rs');
             this.log('Restoring saved settings from NVM...', 'info');
             this.hasUnsavedChanges = false;
-            setTimeout(() => this.loadConfig(), 1000);
+            this.writeToStream('rs', { expect: 'Restored values from NVM', timeout: 3000 })
+                .catch(() => null)
+                .then(() => this.loadConfig());
         },
 
         rebootDevice() {
@@ -956,16 +1015,15 @@ const ConfigCommandsMixin = {
 
         confirmReboot() {
             this.showRebootConfirm = false;
-            this.writeToStream('q');
-            // Firmware requires 'y' confirmation
-            setTimeout(() => {
-                this.writeToStream('y');
-                this.log('Rebooting device...', 'info');
-                // Reload config after reboot (give device time to restart)
-                setTimeout(() => {
-                    this.loadConfig();
-                }, 5000);
-            }, 500);
+            // emon32 asks "... 'y' to proceed." and then reads the 'y'
+            this.writeToStream('q', { expect: "'y' to proceed" })
+                .then(() => {
+                    this.writeToStream('y');
+                    this.log('Rebooting device...', 'info');
+                    // Reload config after reboot (give device time to restart)
+                    setTimeout(() => this.loadConfig(), 5000);
+                })
+                .catch(() => this.log('The device did not offer to reboot', 'error'));
         },
 
         cancelReboot() {
@@ -977,14 +1035,17 @@ const ConfigCommandsMixin = {
         },
 
         confirmZero() {
-            this.writeToStream('z');
-            setTimeout(() => {
-                this.writeToStream('y');
-                if (this.device.hardware === 'emonPi3') {
-                    setTimeout(() => this.writeToStream('lh'), 1500);
-                }
-            }, 1000);
             this.showZeroConfirm = false;
+            // emon32 asks "... 'y' to proceed."; the old emonTx firmware zeroes at once
+            // ("Energy values set to zero")
+            this.writeToStream('z', { expect: /'y' to proceed|Energy values set to zero/ })
+                .then(async line => {
+                    if (line && line.includes("'y' to proceed")) {
+                        await this.writeToStream('y', { expect: /Clearing accumulators|Cancelled/ });
+                        await this.writeToStream('lh');  // refresh the accumulators
+                    }
+                })
+                .catch(() => this.log('Zeroing the accumulators was not confirmed by the device', 'error'));
         },
 
         cancelZero() {
@@ -1008,16 +1069,14 @@ const ConfigCommandsMixin = {
 
         confirmIndividualZero() {
             const { type, channel } = this.individualZeroTarget;
-            if (type === 'e') {
-                this.writeToStream('ze' + channel);
-            } else if (type === 'p') {
-                this.writeToStream('zp' + channel);
-            }
-            setTimeout(() => {
-                this.writeToStream('y');
-                setTimeout(() => this.writeToStream('lh'), 1500);
-            }, 1000);
             this.showIndividualZeroModal = false;
+            if (type !== 'e' && type !== 'p') return;
+            this.writeToStream('z' + type + channel, { expect: "'y' to proceed" })
+                .then(async () => {
+                    await this.writeToStream('y', { expect: /cleared|Cancelled/ });
+                    await this.writeToStream('lh');  // refresh the accumulators
+                })
+                .catch(() => this.log('Zeroing the accumulator was not confirmed by the device', 'error'));
         },
 
         cancelIndividualZero() {
@@ -1032,13 +1091,12 @@ const ConfigCommandsMixin = {
         confirmSetAccumulator(value) {
             const { type, channel } = this.setAccumulatorTarget;
             const intValue = Math.round(value);
-            if (type === 'e') {
-                this.writeToStream('ye' + channel + ' ' + intValue);
-            } else if (type === 'p') {
-                this.writeToStream('yp' + channel + ' ' + intValue);
-            }
-            setTimeout(() => this.writeToStream('lh'), 1500);
             this.showSetAccumulatorModal = false;
+            if (type !== 'e' && type !== 'p') return;
+            // emon32 answers "E<n>: <value>" / "pulse<n>: <value>"
+            this.writeToStream('y' + type + channel + ' ' + intValue, { expect: /^(E|pulse)\d+: / })
+                .catch(() => this.log('Setting the accumulator was not confirmed by the device', 'error'))
+                .then(() => this.writeToStream('lh'));  // refresh the accumulators
         },
 
         cancelSetAccumulator() {

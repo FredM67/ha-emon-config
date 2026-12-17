@@ -140,10 +140,12 @@ const DataParserMixin = {
 
             // Check for pending response (used by bulk operations)
             if (this.pendingResponse) {
-                // Check for success pattern (a string to find, or a RegExp)
+                // Check for success pattern (a string to find, a RegExp or a function)
                 const pattern = this.pendingResponse.pattern;
-                if (pattern instanceof RegExp ? pattern.test(line) : line.includes(pattern)) {
-                    this.pendingResponse.resolve();
+                const matched = typeof pattern === 'function' ? pattern(line)
+                    : pattern instanceof RegExp ? pattern.test(line) : line.includes(pattern);
+                if (matched) {
+                    this.pendingResponse.resolve(line);
                     this.pendingResponse = null;
                 }
                 // Check for error response (device sends "> Error: " prefix)
