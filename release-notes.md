@@ -6,6 +6,10 @@
 - The CI workflows run with a read-only token, and their third-party actions are pinned to commits; Dependabot keeps the actions up to date, and pull requests get a dependency review
 - A security policy (`SECURITY.md`): report vulnerabilities privately through the repository's *Security* tab
 
+### Documentation
+
+- README: links to the emonWiFi project and the OpenEnergyMonitor shop. Thanks to @reedy (#30)
+
 ## What's new in v1.8.4
 
 ### New: integration icon on Home Assistant 2026.3+
