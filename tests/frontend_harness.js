@@ -1,9 +1,16 @@
 // Test harness for the panel's mixins, run in V8 by test_frontend.py.
-// Builds a fake Vue instance from the real mixins; timers never fire (a timeout
-// that would fire in the browser shows up as a promise that never settles).
+// Builds a fake Vue instance from the real mixins, with the real command queue;
+// only the transmission (transmit) is stubbed. Timers never fire (a timeout that
+// would fire in the browser shows up as a promise that never settles), except the
+// queue's gap between commands, which runs at once.
 var timers = [];
-function setTimeout(fn) { timers.push(fn); return timers.length; }
-function clearTimeout(id) { timers[id - 1] = null; }
+function setTimeout(fn, ms) {
+    if (ms === COMMAND_GAP_MS) { Promise.resolve().then(fn); return 0; }
+    timers.push(fn); return timers.length;
+}
+function clearTimeout(id) { if (id) timers[id - 1] = null; }
+// Let queued commands and promise chains run (they need several microtask turns)
+async function settle() { for (var i = 0; i < 50; i++) { await Promise.resolve(); } }
 var console = { log: function () {}, error: function () {}, warn: function () {} };
 
 function makeVm() {
@@ -25,7 +32,10 @@ function makeVm() {
         },
         $set: function (o, k, v) { o[k] = v; },
         log: function (m) { this.logs.push(m); },
-        writeToStream: function (c) { this.sent.push(c); },
+        transmit: function (c) { this.sent.push(c); },
+        canTransmit: function () { return true; },
+        failedCtIndices: [], failedCtFields: [], failedCtMessages: {}, failedVcalIndices: [],
+        failedVcalMessages: {}, failedOpaIndices: [], failedOpaMessages: {}, originalDevice: null,
         populateChannels: function () {},
         checkFirmwareUpdate: function () {},
         syncOriginalTempSensors: function () {}

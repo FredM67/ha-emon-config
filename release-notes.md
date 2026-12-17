@@ -1,3 +1,12 @@
+## What's new in v1.8.9
+
+### Commands are sent one at a time
+
+- The panel now waits for the device to answer a command before sending the next one, everywhere. The device reads one command at a time and merged two commands sent too close together, so neither ran; this was behind #27, and could also hit loading the configuration, scanning sensors, rebooting and zeroing accumulators
+- Fixed waits are replaced by the device's own answers, so these actions are also faster
+- On the emonTx4, emonTx5 and emonPi2, loading and saving the configuration no longer wait 10 seconds for temperature sensor commands that their firmware does not have
+- Zeroing all accumulators works on both firmwares: the emonPi3/emonTx6 asks for confirmation, the older firmware zeroes at once
+
 ## What's new in v1.8.8
 
 ### Fix: emonTx4, emonTx5 and emonPi2 (avrdb firmware)

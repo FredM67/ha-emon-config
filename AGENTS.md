@@ -49,7 +49,7 @@ Single-page Vue.js 2.x app loaded in an iframe. Entry point is `panel.html` whic
 **Mixins** hold the shared logic:
 - `connection.js` — WebSocket to HA, event subscription, device online/offline detection
 - `data-parser.js` — parses raw serial lines (`l` config dump, `v` version, live CSV data, `k+`/`k?` acks)
-- `config-commands.js` — sends configuration commands to the device via `esphome.<device>_send_command`
+- `config-commands.js` — sends configuration commands to the device via `esphome.<device>_send_command`. **Every command goes through one queue** (`sendCommand`, also reached through `writeToStream`): both firmwares have a single command buffer and merge a command that arrives before the previous one is handled (#27). Give a command the answer it should wait for (`expect`: text, RegExp, function or `'list-end'`); never sequence commands with `setTimeout`, and never call `transmit` directly
 - `firmware-update.js` — fetches GitHub releases, manages the OTA flash flow (calls `emontx_updater.flash_firmware` HA service)
 - `yaml-generator.js` — generates ESPHome YAML from current device state
 - `channel-names.js` — loads/saves channel names via the custom WebSocket commands

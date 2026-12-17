@@ -1,8 +1,9 @@
-"""Panel mixins fed with the emon32 firmware's exact serial output, run in V8.
+"""Panel mixins fed with the firmware's exact serial output, run in V8.
 
 The firmware lines below are copied from emon32-fw (src/configuration.c,
-src/calibration.c). Each scenario runs in one eval; its promises settle before
-the next eval, where the results are read back.
+src/calibration.c) and avrdb_firmware. Each scenario is an async function run in
+one eval: `await settle()` lets the command queue send what it has queued. Its
+results R are read back in the next eval.
 """
 import json
 from pathlib import Path
@@ -34,9 +35,14 @@ def js():
     _CTX.eval("R = {}; timers = [];")
 
     def run(scenario: str):
-        # Wrapped in a function so each scenario's `var`s stay local to it
-        _CTX.eval("(function () {\n" + scenario + "\n})();")
-        return json.loads(_CTX.eval("JSON.stringify(R)"))
+        # Wrapped in an async function: `var`s stay local, `await settle()` works
+        _CTX.eval(
+            "(async function () {\n" + scenario + "\n})()"
+            ".catch(function (e) { R.__error = String(e && e.stack || e); }); 0"
+        )
+        result = json.loads(_CTX.eval("JSON.stringify(R)"))
+        assert "__error" not in result, result["__error"]
+        return result
 
     return run
 
@@ -119,12 +125,16 @@ async def test_save_waits_for_device(js):
     r = js("""
         var vm = makeVm();
         vm.saveConfig();
+        await settle();
+        vm.writeToStream('l');  // e.g. typed in the terminal while saving
+        await settle();
         R.before = vm.sent.slice();
         feed(vm, ['> Saving configuration to NVM... Done!']);
+        await settle();
         R.vm = vm;
     """)
     assert r["before"] == ["s"]
-    assert r["vm"]["sent"] == ["s", "ol"]
+    assert r["vm"]["sent"] == ["s", "l", "ol"]
 
 
 async def test_save_error_stops(js):
@@ -132,7 +142,9 @@ async def test_save_error_stops(js):
         var vm = makeVm();
         vm.hasUnsavedChanges = true;
         vm.saveConfig();
+        await settle();
         feed(vm, ['> Error: Unexpected arguments.']);
+        await settle();
         R.vm = vm;
     """)
     assert r["vm"]["sent"] == ["s"]
@@ -204,10 +216,12 @@ async def test_avrdb_save_answer(js):
         var vm = makeVm();
         vm.device.hardware = 'emonTx4';
         vm.saveConfig();
+        await settle();
         feed(vm, ['Saving...', 'Done. New config saved to EEPROM']);
+        await settle();
         R.sent = vm.sent; R.unsaved = vm.hasUnsavedChanges;
     """)
-    assert r["sent"] == ["s", "ol"]
+    assert r["sent"] == ["s"]  # no 1-Wire lists on the old firmware
     assert r["unsaved"] is False
 
 
@@ -227,11 +241,159 @@ async def test_avrdb_commands_and_acks(js, setup, change, command, ack):
         {setup}
         var c = {{ type: {json.dumps(change)}, index: 0 }};
         R.valid = vm.changeValuesValid(c);
-        vm.waitForResponse(vm.getAckPattern(c)).then(function () {{ R.acked = true; }});
-        vm.applyChange(c);
+        vm.applyChange(c, {{ expect: vm.getAckPattern(c) }}).then(function () {{ R.acked = true; }});
+        await settle();
         feed(vm, [{json.dumps(ack)}]);
+        await settle();
         R.sent = vm.sent;
     """)
     assert r["valid"] is True
     assert r["sent"] == [command]
     assert r.get("acked") is True
+
+
+# --- Command queue: one command in flight at a time (#27 class of bugs)
+
+async def test_queue_waits_for_answer_and_survives_errors(js):
+    r = js("""
+        var vm = makeVm();
+        var first = vm.writeToStream('n5', { expect: 'rfNode =' }).catch(function (e) { R.err = e.message; });
+        vm.writeToStream('g210', { expect: 'rfGroup =' }).then(function () { R.second = true; });
+        await settle();
+        R.step1 = vm.sent.slice();          // only the first command is out
+        feed(vm, ['> Error: Locked (unlock with: emonunlock).']);
+        await settle();
+        R.step2 = vm.sent.slice();          // the error does not stop the queue
+        feed(vm, ['rfGroup = 210']);
+        await settle();
+    """)
+    assert r["step1"] == ["n5"]
+    assert "Locked" in r["err"]
+    assert r["step2"] == ["n5", "g210"]
+    assert r["second"] is True
+
+
+@pytest.mark.parametrize(
+    ("hardware", "dump", "expected"),
+    [
+        # emon32: dump ends with the lock footer, then the 1-Wire lists
+        ("", ["hardware = emonPi3", "json = on", "iCal1 = 20.0", "All settings saved.", "Unlocked."],
+         ["l", "ol"]),
+        # avrdb: dump ends with "json = ...", no 1-Wire lists
+        ("", ["firmware = emon_DB_6CT", "hardware = emonTx4", "vCal = 100.00", "json = off"], ["l"]),
+    ],
+)
+async def test_load_config_sequence(js, hardware, dump, expected):
+    r = js(f"""
+        var vm = makeVm();
+        vm.device.hardware = {json.dumps(hardware)};
+        vm.loadConfig();
+        await settle();
+        R.afterL = vm.sent.slice();
+        feed(vm, {json.dumps(dump)});
+        await settle();
+        R.sent = vm.sent.slice();
+    """)
+    assert r["afterL"] == ["l"]
+    assert r["sent"] == expected
+
+
+async def test_zero_all_emon32_confirms(js):
+    r = js("""
+        var vm = makeVm();
+        vm.confirmZero();
+        await settle();
+        R.s1 = vm.sent.slice();
+        feed(vm, ["> Zero accumulators. This can not be undone. 'y' to proceed."]);
+        await settle();
+        R.s2 = vm.sent.slice();
+        feed(vm, ['    - Clearing accumulators...']);
+        await settle();
+        R.s3 = vm.sent.slice();
+    """)
+    assert r["s1"] == ["z"]
+    assert r["s2"] == ["z", "y"]
+    assert r["s3"] == ["z", "y", "lh"]
+
+
+async def test_zero_all_avrdb_no_confirmation(js):
+    r = js("""
+        var vm = makeVm();
+        vm.device.hardware = 'emonTx4';
+        vm.confirmZero();
+        await settle();
+        feed(vm, ['Energy values set to zero']);
+        await settle();
+        R.sent = vm.sent.slice();
+    """)
+    assert r["sent"] == ["z"]
+
+
+async def test_reboot_waits_for_prompt(js):
+    r = js("""
+        var vm = makeVm();
+        vm.confirmReboot();
+        await settle();
+        R.s1 = vm.sent.slice();
+        feed(vm, ["> Reset system? All unsaved changes will be lost. 'y' to proceed."]);
+        await settle();
+        R.s2 = vm.sent.slice();
+    """)
+    assert r["s1"] == ["q"]
+    assert r["s2"] == ["q", "y"]
+
+
+async def test_scan_lists_after_search(js):
+    r = js("""
+        var vm = makeVm();
+        vm.scanTempSensors();
+        await settle();
+        R.s1 = vm.sent.slice();
+        feed(vm, ['> Searching for 1-Wire devices...']);
+        await settle();
+        R.s2 = vm.sent.slice();
+        feed(vm, ['1 [->1] 28 aa bb cc dd ee ff 01', '[end]']);
+        await settle();
+        R.loading = vm.tempScanLoading;
+    """)
+    assert r["s1"] == ["of"]
+    assert r["s2"] == ["of", "ol"]
+    assert r["loading"] is False
+
+
+async def test_auto_calibration_through_queue(js):
+    r = js("""
+        var vm = makeVm();
+        vm.loadConfig = function () { vm.reloaded = true; };
+        vm.startAutoCalibration({ mode: 'current', channels: [0, 1], reference: 5 });
+        await settle();
+        R.s1 = vm.sent.slice();
+        feed(vm, ['> Finished calibration for CT1.', '  - Measured IRMS  : 4.98 A.',
+                  '  - Actual IRMS  : 5.00 A.', '  - New calibration: 100.40.']);
+        await settle();
+        R.s2 = vm.sent.slice();
+        feed(vm, ['> Finished calibration for CT2.', '  - Measured IRMS  : 5.02 A.',
+                  '  - Actual IRMS  : 5.00 A.', '  - New calibration: 99.60.']);
+        await settle();
+        R.results = vm.autoCalibrationProgress.results.map(function (x) { return x.success; });
+        R.reloaded = !!vm.reloaded;
+    """)
+    assert r["s1"] == ["i4 a 5.00"]
+    assert r["s2"] == ["i4 a 5.00", "i5 a 5.00"]
+    assert r["results"] == [True, True]
+    assert r["reloaded"] is True
+
+
+async def test_queued_commands_dropped_on_device_switch(js):
+    r = js("""
+        var vm = makeVm();
+        vm.writeToStream('s', { expect: /Done|No changes/ }).catch(function () {});
+        vm.writeToStream('ol', { expect: 'list-end' }).catch(function (e) { R.err = e.message; });
+        await settle();
+        vm.deviceName = 'other';
+        feed(vm, ['> No changes to save.']);
+        await settle();
+        R.sent = vm.sent.slice();
+    """)
+    assert r["sent"] == ["s"]
+    assert r["err"] == "Device changed"
