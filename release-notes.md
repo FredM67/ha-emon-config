@@ -1,4 +1,4 @@
-## What's new in v1.8.7-beta.1
+## What's new in v1.8.7
 
 ### Fix: automatic calibration reports its result
 
