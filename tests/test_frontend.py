@@ -16,17 +16,27 @@ MIXINS = ROOT / "custom_components" / "emontx_config" / "frontend" / "mixins"
 HARNESS = Path(__file__).resolve().parent / "frontend_harness.js"
 
 
+# One V8 context for the module, created at import: V8 runs a background thread,
+# and the Home Assistant test plugin fails any test that leaves a thread it
+# started still running. Each test gets fresh results and timers, and builds
+# its own fake Vue instance with makeVm().
+_CTX = py_mini_racer.MiniRacer()
+for _name in ("data-parser.js", "config-commands.js", "yaml-generator.js"):
+    _CTX.eval((MIXINS / _name).read_text(encoding="utf-8"))
+_CTX.eval(HARNESS.read_text(encoding="utf-8"))
+_CTX.eval("Promise.resolve().then(function () {}); 0")  # start any lazy V8 thread now
+_CTX.eval("0")
+
+
 @pytest.fixture
 def js():
-    """A V8 context with the real mixins and the harness loaded."""
-    ctx = py_mini_racer.MiniRacer()
-    for name in ("data-parser.js", "config-commands.js", "yaml-generator.js"):
-        ctx.eval((MIXINS / name).read_text(encoding="utf-8"))
-    ctx.eval(HARNESS.read_text(encoding="utf-8"))
+    """Run a scenario in the shared V8 context and return its results R."""
+    _CTX.eval("R = {}; timers = [];")
 
     def run(scenario: str):
-        ctx.eval(scenario + "\n;0")
-        return json.loads(ctx.eval("JSON.stringify(R)"))
+        # Wrapped in a function so each scenario's `var`s stay local to it
+        _CTX.eval("(function () {\n" + scenario + "\n})();")
+        return json.loads(_CTX.eval("JSON.stringify(R)"))
 
     return run
 
