@@ -3,7 +3,7 @@
  * Handles temperature sensor slot assignments with drag-and-drop interface
  * Shows sensor status: matched, pending, modified, new, or missing
  */
-Vue.component('temp-sensors-section', {
+EmonVue.component('temp-sensors-section', {
     props: {
         device: Object,
         originalDevice: Object,

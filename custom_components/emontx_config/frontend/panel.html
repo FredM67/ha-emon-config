@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>emonPi/Tx Configuration</title>
-    <!-- Vue 2.7.16 ships with the integration (vendor/): the panel works without internet access -->
-    <script src="/emontx_config_static/vendor/vue-2.7.16.min.js"></script>
+    <!-- Vue 3.5.47 ships with the integration (vendor/): the panel works without internet access -->
+    <script src="/emontx_config_static/vendor/vue-3.5.47.min.js"></script>
     <script>
         // Cache busting: the backend opens panel.html?v=<version>; every asset gets the
         // same query, so a new release never runs stale cached files.
@@ -282,6 +282,12 @@
 
     <!-- Load components, then mixins (document.write keeps them ordered and blocking) -->
     <script>
+        // Components register here with EmonVue.component(name, definition); the app
+        // adds them all when it is created (Vue 3 registers components per app)
+        const EmonVue = {
+            components: {},
+            component(name, definition) { this.components[name] = definition; }
+        };
         [
             'components/modals.js',
             'components/temp-sensors-section.js',
@@ -301,11 +307,10 @@
     </script>
 
     <script>
-        var app = new Vue({
-            el: '#app',
+        const app = Vue.createApp({
             mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
-            data: {
-                integrationVersion: '1.8.9',
+            data() { return {
+                integrationVersion: '1.9.0-beta.1',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,
@@ -434,7 +439,7 @@
                     opa: {},
                     temp: {}
                 }
-            },
+            }; },
             watch: {
                 activeTab(newTab) {
                     (window.parent.localStorage || localStorage).setItem('emontx_active_tab', newTab);
@@ -684,6 +689,16 @@
                 }
             }
         });
+
+        // Vue 3 tracks plain assignments, so $set/$delete (Vue 2) are one-liners kept
+        // for the existing code
+        // Vue 2 kept one space where a template breaks the line between two elements
+        // (an input and its unit); Vue 3 drops it unless whitespace is preserved
+        app.config.compilerOptions.whitespace = 'preserve';
+        app.config.globalProperties.$set = (target, key, value) => { target[key] = value; return value; };
+        app.config.globalProperties.$delete = (target, key) => { delete target[key]; };
+        Object.entries(EmonVue.components).forEach(([name, definition]) => app.component(name, definition));
+        var vm = app.mount('#app');
     </script>
 </body>
 </html>

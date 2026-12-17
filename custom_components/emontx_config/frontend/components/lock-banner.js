@@ -4,7 +4,7 @@
  * rejects while the device is locked (emonlock). Hidden when the device is
  * unlocked, and when the lock state is unknown (firmware without support).
  */
-Vue.component('lock-banner', {
+EmonVue.component('lock-banner', {
     props: {
         t: Object,
         // null = unknown (firmware without emonlock support)

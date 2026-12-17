@@ -16,7 +16,7 @@ CI (`.github/workflows/`): `Tests`, `Validate HACS`, `Validate hassfest`, and `D
 
 ## Development Workflow
 
-No build step — the frontend is vanilla Vue.js 2.7, shipped in `frontend/vendor/` (no CDN, so the panel works offline; the file is marked `-text` in `.gitattributes` to stay byte-identical to the npm release). To change it, run `python scripts/update_vue.py <version>`: it checks the npm tarball against the registry's sha512 and updates `panel.html`. 2.7.16 is the final Vue 2 release. To iterate:
+No build step — the frontend is vanilla Vue.js 3 (the global build, `dist/vue.global.prod.js`, which includes the template compiler), shipped in `frontend/vendor/` (no CDN, so the panel works offline; the file is marked `-text` in `.gitattributes` to stay byte-identical to the npm release). To change it, run `python scripts/update_vue.py <3.x.y>`: it checks the npm tarball against the registry's sha512 and updates `panel.html`. To iterate:
 
 1. Copy `custom_components/emontx_config/` to your HA `config/custom_components/`
 2. Restart Home Assistant once (panel registration)
@@ -44,7 +44,15 @@ Channel names and firmware-check settings are persisted in the config entry's `o
 
 ### Frontend (`frontend/`)
 
-Single-page Vue.js 2.x app loaded in an iframe. Entry point is `panel.html` which loads all components and mixins, then instantiates the root Vue instance.
+Single-page Vue.js 3 app loaded in an iframe, written in the Options API with string templates. Entry point is `panel.html`, which loads all components and mixins, then creates the app with `Vue.createApp` and mounts it.
+
+Vue 3 rules for this code base:
+- Components register with `EmonVue.component(name, definition)` (a small registry in `panel.html`); the app adds them all before mounting. `Vue.component` no longer exists.
+- Never put `v-if` and `v-for` on the same element (in Vue 3 `v-if` runs first and cannot see the loop variable): loop on a `<template v-for … :key>` and put the `v-if` on the element inside.
+- A watcher on an array or object changed in place needs `deep: true`.
+- Keep Home Assistant's `hass` object out of Vue's reactivity (`Vue.markRaw`).
+- `this.$set`/`this.$delete` are kept as plain-assignment shims for the existing code; new code assigns directly.
+- Templates compile with `whitespace: 'preserve'`, as in Vue 2 (the space between an input and its unit).
 
 **Mixins** hold the shared logic:
 - `connection.js` — WebSocket to HA, event subscription, device online/offline detection

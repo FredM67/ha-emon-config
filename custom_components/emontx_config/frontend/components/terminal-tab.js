@@ -6,7 +6,7 @@
 // Oldest lines are dropped beyond this (copy and download keep these last lines)
 const TERMINAL_MAX_LINES = 2000;
 
-Vue.component('terminal-tab', {
+EmonVue.component('terminal-tab', {
     props: {
         t: Object,
         lang: { type: String, default: 'en' },

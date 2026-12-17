@@ -1,3 +1,11 @@
+## What's new in v1.9.0-beta.1
+
+### Vue 3
+
+- The panel now runs on Vue 3.5.47, the maintained version of the framework it is built with. Vue 2 reached its end of life at the end of 2023 and no longer receives fixes, security ones included
+- Nothing changes in use: the panel looks and works as in v1.8.9, on the emonPi3/emonTx6 and on the emonTx4, emonTx5 and emonPi2. Please report anything that looks or behaves differently
+- Vue still ships with the integration, so the panel keeps working without internet access
+
 ## What's new in v1.8.9
 
 ### Commands are sent one at a time

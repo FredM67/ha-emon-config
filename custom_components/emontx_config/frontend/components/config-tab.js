@@ -3,7 +3,7 @@
  * Handles device configuration with sub-tabs for calibration, sensors, and misc settings
  * Uses batch apply mode - changes are collected locally and sent on Apply
  */
-Vue.component('config-tab', {
+EmonVue.component('config-tab', {
     props: {
         device: Object,
         t: Object,
