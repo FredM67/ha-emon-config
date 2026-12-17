@@ -88,10 +88,10 @@ const DataParserMixin = {
                     }
                 }
             } else if (line.includes(' = ') || line.includes('> Error:') || line.match(/^\d+\s+\[->/) || line.match(/^\[\d\]/) ||
-                       line.includes('[end]') || line.includes('> Cleared ') || line.startsWith('Settings:') ||
+                       line.includes('[end]') || line.startsWith('> ') || line.startsWith('Settings:') ||
                        (this.pendingCalibration && (line.includes('calibration') || /[IV]RMS/.test(line))) ) {
                 // Process configuration lines, errors, temperature sensor list (ol) and saved sensors (on)
-                // with their [end] marker, 1-Wire clear acks, the old firmware's 'Settings:' header,
+                // with their [end] marker, command acks ("> ..."), the old firmware's 'Settings:' header,
                 // and auto-calibration results
                 this.processLine(line);
             }
@@ -143,8 +143,9 @@ const DataParserMixin = {
 
             // Check for pending response (used by bulk operations)
             if (this.pendingResponse) {
-                // Check for success pattern
-                if (line.includes(this.pendingResponse.pattern)) {
+                // Check for success pattern (a string to find, or a RegExp)
+                const pattern = this.pendingResponse.pattern;
+                if (pattern instanceof RegExp ? pattern.test(line) : line.includes(pattern)) {
                     this.pendingResponse.resolve();
                     this.pendingResponse = null;
                 }

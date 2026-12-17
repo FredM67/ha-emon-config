@@ -11,6 +11,11 @@
 - Dragging an unassigned sensor onto a filled slot no longer creates a change that fails on Apply; the displaced sensor becomes unassigned
 - The generated ESPHome YAML no longer gives unassigned sensors a `T` tag that can clash with an assigned one
 
+### Fix: saving to flash
+
+- Saving no longer sends the next command while the device is still writing its memory. The firmware merged the two, so it skipped the save, the temperature sensors showed as "not found", and a page refresh was needed (#27)
+- "Configuration saved!" now appears only when the device confirms the save; otherwise the panel shows why it was not saved
+
 ### Fix: settings
 
 - On first use, the panel now connects to the device it finds, instead of staying on "Device emontx6 not found"

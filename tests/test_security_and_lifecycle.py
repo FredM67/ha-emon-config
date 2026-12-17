@@ -148,13 +148,13 @@ async def test_send_command_admin_only(hass, setup_entry, hass_read_only_user):
 async def test_static_path_registered_once_across_reload(hass: HomeAssistant):
     """Reloading the entry must not register /emontx_config_static again."""
     register_static = AsyncMock()
-    # The test harness does not start the http server (hass.http is None)
+    # Set up the component first: setting up its http dependency replaces hass.http
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
     fake_http = MagicMock(async_register_static_paths=register_static)
     with patch.object(hass, "http", fake_http), patch(
         "homeassistant.components.frontend.async_register_built_in_panel"
     ), patch("homeassistant.components.frontend.async_remove_panel"):
-        assert await async_setup_component(hass, DOMAIN, {})
-        await hass.async_block_till_done()
         await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
         await hass.async_block_till_done()
         entry = hass.config_entries.async_entries(DOMAIN)[0]

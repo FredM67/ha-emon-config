@@ -872,13 +872,25 @@ const ConfigCommandsMixin = {
                 this.log(this.t.lock?.applyRejected || 'Device is locked - unlock it to change settings.', 'error');
                 return;
             }
+            // Wait for the device to finish saving before sending anything else: the
+            // firmware has a single command buffer, and a command arriving while it
+            // writes the EEPROM is merged into 's' ("sol"), so neither runs (#27)
+            const saved = this.waitForResponse(/Saving configuration to NVM\.\.\. Done|No changes to save/, 10000);
             this.writeToStream('s');
+            try {
+                await saved;
+            } catch (e) {
+                const msg = e.message && e.message.includes('> Error:')
+                    ? e.message.replace(/^.*>\s*Error:\s*/, '').trim()
+                    : 'no answer from the device';
+                this.log(`Configuration not saved: ${msg}`, 'error');
+                return;
+            }
             this.changes = false;
             this.hasUnsavedChanges = false;
             this.log('Configuration saved!', 'info');
             // Refresh both found and saved sensors lists to update status indicators
             // After save, NVM matches runtime so no reconciliation needed
-            // Wait for list end markers - no need for delays
             await this.listTempSensors();
             await this.listSavedTempSensors();
         },
