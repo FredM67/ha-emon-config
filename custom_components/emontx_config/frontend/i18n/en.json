@@ -47,6 +47,7 @@
         "fixErrorsFirst": "Some changes failed to apply. Please fix the errors before generating YAML."
     },
     "config": {
+        "invalidValue": "Invalid value - enter a number",
         "waiting": "Waiting for configuration data...",
         "clickLoad": "Click \"Load Config\" to read the current device configuration.",
         "noResponseWarning": "No response from device. If using an emonTx4/5, the serial jumper must be removed for commands to work. See documentation for details.",

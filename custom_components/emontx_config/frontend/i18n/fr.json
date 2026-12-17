@@ -47,6 +47,7 @@
         "fixErrorsFirst": "Certaines modifications n'ont pas pu être appliquées. Veuillez corriger les erreurs avant de générer le YAML."
     },
     "config": {
+        "invalidValue": "Valeur invalide - saisissez un nombre",
         "waiting": "En attente des données de configuration...",
         "clickLoad": "Cliquez sur \"Charger Config\" pour lire la configuration actuelle.",
         "noResponseWarning": "Aucune réponse du périphérique. Si vous utilisez un emonTx4/5, le cavalier série doit être retiré pour que les commandes fonctionnent. Consultez la documentation pour plus de détails.",

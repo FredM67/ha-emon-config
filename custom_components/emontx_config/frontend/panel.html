@@ -304,7 +304,7 @@
             el: '#app',
             mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data: {
-                integrationVersion: '1.8.6',
+                integrationVersion: '1.8.7',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,
@@ -526,7 +526,9 @@
                     if (curr.tempSensors && orig.tempSensors) {
                         for (const sensor of curr.tempSensors) {
                             const origSensor = orig.tempSensors.find(s => s.addr === sensor.addr);
-                            if (origSensor && origSensor.slot !== sensor.slot) {
+                            // Slot 0 (unassigned) needs no command: the firmware drops a sensor's
+                            // address when another sensor is saved in its slot
+                            if (origSensor && origSensor.slot !== sensor.slot && sensor.slot > 0) {
                                 changes.push({ type: 'tempSlot', addr: sensor.addr, slot: sensor.slot });
                             }
                         }
@@ -620,8 +622,11 @@
                         if (devices.length > 0) {
                             this.availableDevices = devices;
                             if (!devices.includes(this.selectedDevice)) {
+                                // The stored/default device does not exist: switch to the first one
+                                // found, and connect to it (choosing it again in the dropdown fires
+                                // no @change, so the user could not do it themselves)
                                 this.selectedDevice = devices[0];
-                                localStorage.setItem('emontx_selected_device', this.selectedDevice);
+                                this.switchDevice();
                             }
                         } else {
                             this.availableDevices = [this.selectedDevice];
@@ -636,6 +641,7 @@
                     localStorage.setItem('emontx_selected_device', this.selectedDevice);
                     this.deviceName = this.selectedDevice;
                     this.configReceived = false;
+                    this.upgradeRequired = false;
                     this.noResponse = false;
                     this.originalDevice = null;
                     this.emontxConnected = false;

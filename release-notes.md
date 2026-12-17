@@ -1,3 +1,36 @@
+## What's new in v1.8.7
+
+### Fix: automatic calibration reports its result
+
+- Automatic calibration always ended with "failed" after a minute, for voltages and CTs, even though the device had applied the new calibration. The panel now reads the result the firmware prints and shows it straight away
+- A failed calibration ("Measured input too low") is now reported at once instead of after the timeout
+
+### Fix: temperature sensors
+
+- Listing sensors and clearing one or all slots no longer waits 5 seconds and reports a timeout when the device has answered
+- Dragging an unassigned sensor onto a filled slot no longer creates a change that fails on Apply; the displaced sensor becomes unassigned
+- The generated ESPHome YAML no longer gives unassigned sensors a `T` tag that can clash with an assigned one
+
+### Fix: saving to flash
+
+- Saving no longer sends the next command while the device is still writing its memory. The firmware merged the two, so it skipped the save, the temperature sensors showed as "not found", and a page refresh was needed (#27)
+- "Configuration saved!" now appears only when the device confirms the save; otherwise the panel shows why it was not saved
+
+### Fix: settings
+
+- On first use, the panel now connects to the device it finds, instead of staying on "Device emontx6 not found"
+- A blank or non-numeric field is refused on Apply instead of being sent as `NaN` or `0`, and putting back the original value no longer leaves the field marked as changed
+- Channel names with quotes or backslashes no longer produce invalid YAML
+- Saving channel names can no longer erase the names stored for other devices
+- Devices on the old emonTx4/5 firmware now get the "firmware update required" notice, and the old vCal and pulse settings, which were never sent to the device, are gone
+
+### Security
+
+- The panel's stored settings (channel names, firmware source) can only be read and changed by administrators, and are checked before they are stored
+- The `emontx_config.send_command` service is for administrators only and checks its fields
+- Removed an unused page that loaded scripts from an external website
+- Reloading the integration no longer registers its web files a second time
+
 ## What's new in v1.8.6
 
 ### Fix: temperature sensor dialogs translated

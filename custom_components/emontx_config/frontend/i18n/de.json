@@ -47,6 +47,7 @@
         "fixErrorsFirst": "Einige Änderungen konnten nicht angewendet werden. Bitte beheben Sie die Fehler vor dem Generieren des YAML."
     },
     "config": {
+        "invalidValue": "Ungültiger Wert - bitte eine Zahl eingeben",
         "waiting": "Warte auf Konfigurationsdaten...",
         "clickLoad": "Klicken Sie auf \"Konfig Laden\" um die aktuelle Konfiguration zu lesen.",
         "noResponseWarning": "Keine Antwort vom Gerät. Wenn Sie einen emonTx4/5 verwenden, muss der serielle Jumper entfernt werden, damit Befehle funktionieren. Weitere Informationen finden Sie in der Dokumentation.",

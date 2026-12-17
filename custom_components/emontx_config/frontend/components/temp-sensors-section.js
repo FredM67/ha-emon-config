@@ -74,11 +74,10 @@ Vue.component('temp-sensors-section', {
                 // Assign dragged sensor to target slot
                 this.$emit('assign-temp-slot', slot, this.draggedSensor.addr);
 
-                // If target slot had a sensor, swap it to the source slot
+                // If target slot had a sensor, swap it to the source slot (slot 0 when the
+                // dragged sensor was unassigned: the displaced sensor becomes unassigned)
                 if (targetSensor) {
-                    setTimeout(() => {
-                        this.$emit('assign-temp-slot', sourceSlot, targetSensor.addr);
-                    }, 500);
+                    this.$emit('assign-temp-slot', sourceSlot, targetSensor.addr);
                 }
             }
         },

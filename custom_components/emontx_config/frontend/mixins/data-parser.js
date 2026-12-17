@@ -87,8 +87,12 @@ const DataParserMixin = {
                         this.$set(this.device.ichannels[c], 'energy', sensorData[eKey] + ' Wh');
                     }
                 }
-            } else if (line.includes(' = ') || line.includes('> Error:') || line.match(/^\d+\s+\[->/) || line.match(/^\[\d\]/) || (this.pendingCalibration && (line.includes('calibration') || line.includes('IRMS'))) ) {
-                // Process configuration lines, errors, temperature sensor list (ol), and saved sensors (on)
+            } else if (line.includes(' = ') || line.includes('> Error:') || line.match(/^\d+\s+\[->/) || line.match(/^\[\d\]/) ||
+                       line.includes('[end]') || line.startsWith('> ') || line.startsWith('Settings:') ||
+                       (this.pendingCalibration && (line.includes('calibration') || /[IV]RMS/.test(line))) ) {
+                // Process configuration lines, errors, temperature sensor list (ol) and saved sensors (on)
+                // with their [end] marker, command acks ("> ..."), the old firmware's 'Settings:' header,
+                // and auto-calibration results
                 this.processLine(line);
             }
         },
@@ -100,9 +104,16 @@ const DataParserMixin = {
                     return;
                 }
 
-                const finishedMatch = line.match(/Finished calibration for\s+(?:V|I|CT)?\s*(\d+)/i);
+                if (/calibration failed/i.test(line)) {
+                    this.pendingCalibration.reject(line.replace(/^\s*>\s*/, '').trim());
+                    return;
+                }
+
+                // The firmware reports "V<n>" for voltages and "CT<n>" for CTs (CT1 = input 4)
+                const finishedMatch = line.match(/Finished calibration for\s+(CT|V|I)?\s*(\d+)/i);
                 if (finishedMatch) {
-                    const finishedIndex = parseInt(finishedMatch[1]);
+                    const isCT = !!finishedMatch[1] && finishedMatch[1].toUpperCase() !== 'V';
+                    const finishedIndex = parseInt(finishedMatch[2]) + (isCT ? 3 : 0);
                     if (finishedIndex === this.pendingCalibration.commandIndex) {
                         this.pendingCalibration.resultStarted = true;
                     }
@@ -132,8 +143,9 @@ const DataParserMixin = {
 
             // Check for pending response (used by bulk operations)
             if (this.pendingResponse) {
-                // Check for success pattern
-                if (line.includes(this.pendingResponse.pattern)) {
+                // Check for success pattern (a string to find, or a RegExp)
+                const pattern = this.pendingResponse.pattern;
+                if (pattern instanceof RegExp ? pattern.test(line) : line.includes(pattern)) {
                     this.pendingResponse.resolve();
                     this.pendingResponse = null;
                 }

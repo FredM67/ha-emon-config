@@ -284,18 +284,6 @@ Vue.component('config-tab', {
                     </div>
                 </div>
 
-                <!-- Voltage Calibration (non-emonPi3) -->
-                <div class="card" v-if="device.hardware !== 'emonPi3'">
-                    <div class="card-header">{{ t.config.voltageCalibration }}</div>
-                    <div class="card-body">
-                        <div class="form-group">
-                            <label>{{ t.config.vCal }}</label>
-                            <input type="number" step="0.01" v-model="device.vcal" :disabled="!emontxConnected" />
-                            <span class="unit">%</span>
-                        </div>
-                    </div>
-                </div>
-
                 <!-- Multi-voltage for emonPi3 -->
                 <div class="card" v-if="device.hardware === 'emonPi3'">
                     <div class="card-header">{{ t.config.voltageChannels }}</div>
@@ -315,12 +303,12 @@ Vue.component('config-tab', {
                                     <td>V{{ index + 1 }}</td>
                                     <td><input type="text" :value="getChannelName('voltage', String(index + 1))" @input="onNameChange('voltage', String(index + 1), $event)" :placeholder="t.config.namePlaceholder" style="width: 150px;" /></td>
                                     <td>
-                                        <input type="number" step="0.01" v-model="vchannel.vcal" :disabled="!emontxConnected" :class="{ 'input-error': isVcalFieldError(index, 'vcal') }" :title="failedVcalMessages[index] || undefined" />
+                                        <input type="number" step="0.01" v-model.number="vchannel.vcal" :disabled="!emontxConnected" :class="{ 'input-error': isVcalFieldError(index, 'vcal') }" :title="failedVcalMessages[index] || undefined" />
                                         <span class="unit">%</span>
                                         <div v-if="isVcalFailed(index) && failedVcalMessages[index]" class="field-error-msg">{{ failedVcalMessages[index] }}</div>
                                     </td>
                                     <td>
-                                        <input type="number" step="0.01" v-model="vchannel.vphase" :disabled="!emontxConnected" :class="{ 'input-error': isVcalFieldError(index, 'vphase') }" />
+                                        <input type="number" step="0.01" v-model.number="vchannel.vphase" :disabled="!emontxConnected" :class="{ 'input-error': isVcalFieldError(index, 'vphase') }" />
                                         <span class="unit">&deg;</span>
                                     </td>
                                     <td>{{ formatVoltage(vchannel.voltage) }}</td>
@@ -435,7 +423,7 @@ Vue.component('config-tab', {
                                     </td>
                                     <td><input type="checkbox" v-model="opa.pullUp" :disabled="!emontxConnected || opa.func === 'o' || idx === 2" /></td>
                                     <td>
-                                        <input type="number" v-model="opa.period" :disabled="!emontxConnected || opa.func === 'o'" :class="{ 'input-error': isOpaFailed(idx) }" :title="failedOpaMessages[idx] || undefined" style="width:80px" />
+                                        <input type="number" v-model.number="opa.period" :disabled="!emontxConnected || opa.func === 'o'" :class="{ 'input-error': isOpaFailed(idx) }" :title="failedOpaMessages[idx] || undefined" style="width:80px" />
                                         <div v-if="isOpaFailed(idx) && failedOpaMessages[idx]" class="field-error-msg">{{ failedOpaMessages[idx] }}</div>
                                     </td>
                                     <td>
@@ -469,24 +457,6 @@ Vue.component('config-tab', {
                     @update-channel-name="(type, key, value) => $emit('update-channel-name', type, key, value)"
                 ></temp-sensors-section>
 
-                <!-- Pulse Settings (for non-emonPi3) -->
-                <div class="card" v-if="device.hardware !== 'emonPi3'">
-                    <div class="card-header">{{ t.config.pulseSettings }}</div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="device-info-table">
-                                <tr>
-                                    <th>{{ t.config.pulseInput }}</th>
-                                    <th>{{ t.config.pulsePeriod }}</th>
-                                </tr>
-                                <tr>
-                                    <td><input type="checkbox" v-model="device.pulse" :disabled="!emontxConnected" /></td>
-                                    <td><input type="number" v-model="device.pulsePeriod" :disabled="!emontxConnected" style="width:80px" /></td>
-                                </tr>
-                            </table>
-                        </div>
-                    </div>
-                </div>
                 </div><!-- END SENSORS SUB-TAB -->
 
                 <!-- MISC SUB-TAB -->
@@ -510,8 +480,8 @@ Vue.component('config-tab', {
                                     <th>{{ t.config.format }}</th>
                                 </tr>
                                 <tr>
-                                    <td :class="{ 'field-changed': isFieldChanged('rfNode') }"><input type="number" v-model="device.rfNode" :disabled="!emontxConnected" style="width:60px" /></td>
-                                    <td :class="{ 'field-changed': isFieldChanged('rfGroup') }"><input type="number" v-model="device.rfGroup" :disabled="!emontxConnected" style="width:60px" /></td>
+                                    <td :class="{ 'field-changed': isFieldChanged('rfNode') }"><input type="number" v-model.number="device.rfNode" :disabled="!emontxConnected" style="width:60px" /></td>
+                                    <td :class="{ 'field-changed': isFieldChanged('rfGroup') }"><input type="number" v-model.number="device.rfGroup" :disabled="!emontxConnected" style="width:60px" /></td>
                                     <td>
                                         <span v-if="!device.rfBand || !device.rfBand.includes('433')">{{ device.rfBand }}</span>
                                         <span v-else>433 MHz</span>
@@ -520,7 +490,7 @@ Vue.component('config-tab', {
                                             {{ t.config.compatMode }}
                                         </label>
                                     </td>
-                                    <td :class="{ 'field-changed': isFieldChanged('rfPower') }"><input type="number" min="0" max="31" v-model="device.rfPower" :disabled="!emontxConnected" style="width:60px" /></td>
+                                    <td :class="{ 'field-changed': isFieldChanged('rfPower') }"><input type="number" min="0" max="31" v-model.number="device.rfPower" :disabled="!emontxConnected" style="width:60px" /></td>
                                     <td>{{ device.rfFormat }}</td>
                                 </tr>
                             </table>
@@ -558,7 +528,7 @@ Vue.component('config-tab', {
                         </div>
                         <div class="form-group" :class="{ 'field-changed': isFieldChanged('datalog') }">
                             <label>{{ t.config.datalogInterval }}</label>
-                            <input type="number" step="0.1" v-model="device.datalog" :disabled="!emontxConnected || device.serial === 'off'" style="width:80px" />
+                            <input type="number" step="0.1" v-model.number="device.datalog" :disabled="!emontxConnected || device.serial === 'off'" style="width:80px" />
                             <span class="unit">s</span>
                         </div>
                         <div class="form-group" :class="{ 'field-changed': isFieldChanged('json') }">
