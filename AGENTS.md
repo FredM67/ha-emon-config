@@ -2,14 +2,17 @@
 
 This file provides guidance to AI models when working with code in this repository.
 
-## Running Tests
+## Checks and Tests
 
 ```bash
+python scripts/check_i18n.py          # every language file has exactly the keys of en.json
 pip install -r requirements_test.txt
-pytest
+pytest                                 # Linux/macOS only
 ```
 
-Tests use `pytest-homeassistant-custom-component` and are fully async (`asyncio_mode = auto`).
+Tests use `pytest-homeassistant-custom-component` and are fully async (`asyncio_mode = auto`). They do **not** run on Windows: the HA test harness imports `fcntl`. On Windows, check Python changes with `python -m py_compile` and rely on the `Tests` workflow, which runs both commands above on every push and PR. There is no JS test setup; frontend changes are checked by reading the code and trying them in Home Assistant.
+
+CI (`.github/workflows/`): `Tests`, `Validate HACS`, `Validate hassfest`, and `Dependency Review` on PRs. Third-party actions are pinned to a commit SHA; Dependabot updates them.
 
 ## Development Workflow
 
@@ -19,32 +22,25 @@ No build step — the frontend is vanilla Vue.js 2.x loaded from CDN. To iterate
 2. Restart Home Assistant once (panel registration)
 3. Edit files, then hard-refresh browser (Ctrl+Shift+R) — no restart needed for frontend changes
 
-Frontend files are served with `cache_headers=False`.
+Frontend files are served with `cache_headers=False`. The backend opens `panel.html?v=<manifest version>`, and `panel.html` adds the same `?v=` to every script, stylesheet and i18n file it loads, so each release loads fresh files.
 
-## Version Bumping
+## Releases
 
-**Three places must be updated together on every release:**
+Every finished change ships as a GitHub release, since HACS installs from releases. The full procedure is in `.claude/skills/release/SKILL.md`; in short:
 
-1. `custom_components/emontx_config/manifest.json` → `"version"`
-2. `custom_components/emontx_config/frontend/panel.html` → `integrationVersion: '...'` (line ~257)
-3. `release-notes.md` → new section at the top
-
-Then tag and release:
-```bash
-git tag -a vX.Y.Z -m "Release vX.Y.Z"
-git push origin vX.Y.Z
-gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."
-```
+1. Bump the version in **three places together**: `manifest.json` → `"version"`, `frontend/panel.html` → `integrationVersion: '...'` (grep for it), and a new `## What's new in vX.Y.Z` section at the top of `release-notes.md` (user-facing; credit contributors as `Thanks to @login (#PR)`).
+2. `main` is protected (signed commits, linear history, PRs only): commit on a topic branch with a conventional-commit subject ending in the version, e.g. `fix: ... (v1.8.6)`, open a PR, wait for CI, squash-merge it.
+3. Tag `vX.Y.Z` on the merged `main`, push the tag, and `gh release create` with the release-notes section as notes (`--prerelease` for `-beta.N`).
 
 ## Architecture
 
 ### Backend (`custom_components/emontx_config/`)
 
-- **`__init__.py`**: Registers the iframe panel, serves static files at `/emontx_config_static/`, registers the `emontx_config.send_command` service, listens for `esphome.emontx_raw` events, and exposes two WebSocket commands (`emontx_config/get_channel_names`, `emontx_config/save_channel_names`).
+- **`__init__.py`**: Registers the iframe panel, serves static files at `/emontx_config_static/`, registers the `emontx_config.send_command` service, listens for `esphome.emontx_raw` events, and exposes four WebSocket commands: `emontx_config/get_channel_names` / `save_channel_names` and `emontx_config/get_firmware_settings` / `save_firmware_settings`.
 - **`config_flow.py`**: Setup wizard — discovers ESPHome devices that expose a `_send_command` service, lets the user pick one.
-- **`const.py`**: `DOMAIN`, `EVENT_EMONTX_RAW`, `CONF_ESPHOME_DEVICE`.
+- **`const.py`**: `DOMAIN`, `EVENT_EMONTX_RAW`, `SERVICE_SEND_COMMAND`.
 
-Channel names are persisted in the config entry's `options` dict, keyed by device name.
+Channel names and firmware-check settings are persisted in the config entry's `options` dict (`channel_names`, keyed by device name, and `firmware_settings`).
 
 ### Frontend (`frontend/`)
 
@@ -58,9 +54,9 @@ Single-page Vue.js 2.x app loaded in an iframe. Entry point is `panel.html` whic
 - `yaml-generator.js` — generates ESPHome YAML from current device state
 - `channel-names.js` — loads/saves channel names via the custom WebSocket commands
 
-**Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`.
+**Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`, plus `temp-sensors-section.js` (DS18B20 slot assignment, drag and drop) and `lock-banner.js` (warning shown while the device is locked). `oem_proxy.html` is not loaded by the panel.
 
-**i18n**: `frontend/i18n/*.json` (en, fr, de, es, it) — UI strings. `translations/*.json` is for the HA config flow only. When adding a new i18n key, add it to **all five** language files; untranslated languages can copy the English string.
+**i18n**: `frontend/i18n/*.json` (en, fr, de, es, it) — UI strings. `translations/*.json` is for the HA config flow only. When adding a new i18n key, add it to **all five** language files; untranslated languages can copy the English string. `scripts/check_i18n.py` (also run in CI) fails when a file has missing or extra keys.
 
 ### Communication chain
 

@@ -1,3 +1,14 @@
+## What's new in v1.8.6
+
+### Fix: temperature sensor dialogs translated
+
+- The confirmation dialogs for clearing one or all temperature sensor slots were shown in English in French, German and Italian; they are now translated
+
+### For contributors
+
+- A new `Tests` workflow runs the test suite and checks that every language file has the same keys as the English one (`scripts/check_i18n.py`), so a missing translation is caught before release
+- `AGENTS.md` brought up to date, and the release procedure is written down as a Claude Code skill (`.claude/skills/release`)
+
 ## What's new in v1.8.5
 
 ### Repository security, no change to the integration

@@ -305,7 +305,15 @@
         "setCancel": "Annuler"
     },
     "tempSensors": {
-        "applyFirst": "Vous avez des modifications en attente. Les appliquer avant de sauvegarder ?"
+        "applyFirst": "Vous avez des modifications en attente. Les appliquer avant de sauvegarder ?",
+        "clearSlotTitle": "Vider l'emplacement de température",
+        "clearSlotMessage": "Voulez-vous vraiment vider l'emplacement de température T{slot} ?",
+        "clearAllTitle": "Vider tous les emplacements de température",
+        "clearAllMessage": "Voulez-vous vraiment supprimer toutes les affectations des capteurs de température ?",
+        "clearWarning": "Le capteur sera déplacé vers les capteurs non affectés.",
+        "confirmClear": "Vider l'emplacement",
+        "confirmClearAll": "Tout effacer",
+        "cancel": "Annuler"
     },
     "bulk": {
         "button": "Config. Groupée",
