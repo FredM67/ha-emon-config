@@ -1,3 +1,11 @@
+## What's new in v1.8.5
+
+### Repository security, no change to the integration
+
+- `main` is now protected: no deletion, no force-push, and changes land through pull requests with signed commits, as in the other FredM67 projects
+- The CI workflows run with a read-only token, and their third-party actions are pinned to commits; Dependabot keeps the actions up to date, and pull requests get a dependency review
+- A security policy (`SECURITY.md`): report vulnerabilities privately through the repository's *Security* tab
+
 ## What's new in v1.8.4
 
 ### New: integration icon on Home Assistant 2026.3+
