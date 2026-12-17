@@ -1,5 +1,12 @@
 ## What's new in v1.8.8-beta.1
 
+### Fix: emonTx4, emonTx5 and emonPi2 (avrdb firmware)
+
+- Saving works again: since v1.8.7 the panel waited for the emonPi3 firmware's answer, reported "Configuration not saved" after 10 seconds although the device had saved, and kept the changes marked as unsaved
+- The voltage calibration (vCal) and pulse input settings are back, and this time they are really sent to the device when you click Apply (before v1.8.7 they were shown but never applied)
+- Automatic calibration is only offered on the emonPi3/emonTx6: on the older firmware the command it uses sets the RF node ID instead
+- The 433 MHz variant option is only offered on the emonPi3/emonTx6, the only firmware that supports it
+
 ### The panel works without internet access
 
 - Vue.js now ships with the integration instead of being loaded from a CDN, so the panel also opens on Home Assistant installations without internet access, or where the CDN is blocked

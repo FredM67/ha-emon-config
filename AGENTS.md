@@ -58,6 +58,25 @@ Single-page Vue.js 2.x app loaded in an iframe. Entry point is `panel.html` whic
 
 **i18n**: `frontend/i18n/*.json` (en, fr, de, es, it) — UI strings. `translations/*.json` is for the HA config flow only. When adding a new i18n key, add it to **all five** language files; untranslated languages can copy the English string. `scripts/check_i18n.py` (also run in CI) fails when a file has missing or extra keys.
 
+### Supported firmware: two families
+
+The panel must work with both. Check every parser or command change against both sources (`emon32-fw` and `avrdb_firmware`, cloned next to this repo):
+
+| | emon32 (emonPi3, emonTx6) | avrdb (emonTx4, emonTx5, emonPi2) |
+|---|---|---|
+| `hardware =` | always `emonPi3`, also on an emonTx6 | `emonTx4`, `emonTx5`, `emonPi2` |
+| `firmware =` | not printed (`version =` only) | `emon_DB_6CT`, `emon_DB_12CT`, `emon_CM_6CT` |
+| Voltage cal. | `k1`–`k3` per voltage, `vCal1 =` | `k0 <vCal>` for all inputs, `vCal =` |
+| CT cal. | `k4+` (CT1 = `k4`) with active and V channels | `k<n> <ical> <lead>` (CT1 = `k1`) |
+| `m` | OPA configuration | pulse input: `m<0\|1> <period>`, `pulse =` |
+| `i` | auto-calibration (`i<n> a <ref>`) | **alias of `n`: sets the RF node ID** |
+| `x` | 433 MHz variant | exit |
+| `o…` | 1-Wire sensors (`ol`, `on`, `o<n>`, `oc`) | not supported |
+| Save `s` | `> Saving configuration to NVM... Done!` / `> No changes to save.` | `Saving...` then `Done. New config saved to EEPROM` |
+| Errors | `> Error: …` | no error lines |
+
+The UI tells them apart with `device.hardware === 'emonPi3'`. emon32-only features (auto-calibration, OPA, temperature slots, the 433 MHz toggle) must stay behind that check; avrdb-only ones (single vCal, pulse) behind `device.hardware && device.hardware !== 'emonPi3'`. `tests/test_frontend.py` has scenarios for both families.
+
 ### Communication chain
 
 ```

@@ -545,6 +545,14 @@
                     if (curr.json !== orig.json) changes.push({ type: 'json' });
                     if (curr.serial !== orig.serial) changes.push({ type: 'serial' });
 
+                    // Old emonTx firmware (avrdb): one voltage calibration and the pulse input
+                    if (curr.hardware && curr.hardware !== 'emonPi3') {
+                        if (curr.vcal !== orig.vcal) changes.push({ type: 'vcal' });
+                        if (curr.pulse !== orig.pulse || (curr.pulse && curr.pulsePeriod !== orig.pulsePeriod)) {
+                            changes.push({ type: 'pulse' });
+                        }
+                    }
+
                     return changes;
                 }
             },

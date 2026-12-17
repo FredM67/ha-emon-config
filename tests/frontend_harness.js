@@ -20,7 +20,8 @@ function makeVm() {
             ichannels: [{ active: true, ical: 20, ilead: 0, vchan1: 1, vchan2: 1 }],
             opa: [{ func: 'p', period: 100 }],
             tempSensors: [], savedTempSensors: [],
-            rfNode: 17, rfGroup: 210, rfPower: 20, datalog: 10
+            rfNode: 17, rfGroup: 210, rfPower: 20, datalog: 10,
+            vcal: '', pulse: false, pulsePeriod: ''
         },
         $set: function (o, k, v) { o[k] = v; },
         log: function (m) { this.logs.push(m); },

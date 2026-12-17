@@ -167,3 +167,71 @@ async def test_yaml_quotes_names_and_skips_unassigned(js):
     yaml = r["yaml"]
     assert 'name: "Heat pump \\"outdoor\\" \\\\ x' in yaml
     assert yaml.count('tag_name: "T1"') == 1
+
+
+# --- Old emonTx firmware (avrdb_firmware: emon_DB_6CT, emon_DB_12CT, emon_CM_6CT_temperature)
+
+AVRDB_DUMP = [
+    "firmware = emon_DB_6CT",
+    "version = 2.2.0",
+    "hardware = emonTx4",
+    "vCal = 100.00",
+    "iCal1 = 20.00, iLead1 = 3.20",
+    "pulse = 6, pulsePeriod = 100ms",
+    "RF = on, rfBand = 433, rfGroup = 210, rfNode = 17",
+    "datalog = 9.80",
+    "json = off",
+]
+
+
+async def test_avrdb_dump_parsed(js):
+    r = js(f"""
+        var vm = makeVm();
+        vm.device.hardware = '';
+        feed(vm, {json.dumps(AVRDB_DUMP)});
+        R.d = vm.device;
+    """)
+    d = r["d"]
+    assert d["hardware"] == "emonTx4"
+    assert d["vcal"] == 100
+    assert d["pulse"] is True and d["pulsePeriod"] == 100
+    assert d["ichannels"][0]["ical"] == 20
+
+
+async def test_avrdb_save_answer(js):
+    """The old firmware answers "Saving..." then "Done. New config saved to EEPROM"."""
+    r = js("""
+        var vm = makeVm();
+        vm.device.hardware = 'emonTx4';
+        vm.saveConfig();
+        feed(vm, ['Saving...', 'Done. New config saved to EEPROM']);
+        R.sent = vm.sent; R.unsaved = vm.hasUnsavedChanges;
+    """)
+    assert r["sent"] == ["s", "ol"]
+    assert r["unsaved"] is False
+
+
+@pytest.mark.parametrize(
+    ("setup", "change", "command", "ack"),
+    [
+        ("vm.device.vcal = 101.5;", "vcal", "k0 101.50", "vCal = 101.50"),
+        ("vm.device.pulse = false; vm.device.pulsePeriod = 100;", "pulse", "m0 100", "pulse = off"),
+        ("vm.device.pulse = true; vm.device.pulsePeriod = 120;", "pulse", "m1 120", "pulse = 6, pulsePeriod = 120ms"),
+        ("vm.device.ichannels[0].ical = 50; vm.device.ichannels[0].ilead = 3.2;", "ichannel", "k1 50.00 3.20", "iCal1 = 50.00, iLead1 = 3.20"),
+    ],
+)
+async def test_avrdb_commands_and_acks(js, setup, change, command, ack):
+    r = js(f"""
+        var vm = makeVm();
+        vm.device.hardware = 'emonTx4';
+        {setup}
+        var c = {{ type: {json.dumps(change)}, index: 0 }};
+        R.valid = vm.changeValuesValid(c);
+        vm.waitForResponse(vm.getAckPattern(c)).then(function () {{ R.acked = true; }});
+        vm.applyChange(c);
+        feed(vm, [{json.dumps(ack)}]);
+        R.sent = vm.sent;
+    """)
+    assert r["valid"] is True
+    assert r["sent"] == [command]
+    assert r.get("acked") is True
