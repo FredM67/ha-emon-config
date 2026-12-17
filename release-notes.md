@@ -1,4 +1,4 @@
-## What's new in v1.8.8-beta.2
+## What's new in v1.8.8
 
 ### Fix: emonTx4, emonTx5 and emonPi2 (avrdb firmware)
 
