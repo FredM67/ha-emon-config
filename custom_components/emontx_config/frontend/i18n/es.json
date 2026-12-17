@@ -47,6 +47,7 @@
         "fixErrorsFirst": "Algunos cambios no se aplicaron. Corrija los errores antes de generar YAML."
     },
     "config": {
+        "invalidValue": "Valor no válido - introduzca un número",
         "waiting": "Esperando datos de configuración...",
         "clickLoad": "Haga clic en \"Cargar Config\" para leer la configuración actual del dispositivo.",
         "noResponseWarning": "Sin respuesta del dispositivo. Si usa un emonTx4/5, el jumper serie debe retirarse para que los comandos funcionen. Consulte la documentación para más detalles.",

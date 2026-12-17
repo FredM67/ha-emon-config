@@ -26,7 +26,7 @@ const YamlGeneratorMixin = {
                 const defaultVName = numVoltages > 1 ? `${voltageLabel} L${i + 1}` : voltageLabel;
                 yaml += `  - platform: emontx\n`;
                 yaml += `    tag_name: "V${i + 1}"\n`;
-                yaml += `    name: "${vName || defaultVName}"\n`;
+                yaml += `    name: ${JSON.stringify(vName || defaultVName)}\n`;
             }
 
             for (let i = 0; i < this.device.ichannels.length; i++) {
@@ -42,11 +42,11 @@ const YamlGeneratorMixin = {
 
                 yaml += `  - platform: emontx\n`;
                 yaml += `    tag_name: "P${i + 1}"\n`;
-                yaml += `    name: "${powerName}"\n`;
+                yaml += `    name: ${JSON.stringify(powerName)}\n`;
 
                 yaml += `  - platform: emontx\n`;
                 yaml += `    tag_name: "E${i + 1}"\n`;
-                yaml += `    name: "${energyName}"\n`;
+                yaml += `    name: ${JSON.stringify(energyName)}\n`;
             }
 
             // OPA channels (pulse sensors)
@@ -62,20 +62,23 @@ const YamlGeneratorMixin = {
 
                 yaml += `  - platform: emontx\n`;
                 yaml += `    tag_name: "pulse${i + 1}"\n`;
-                yaml += `    name: "${sensorName}"\n`;
+                yaml += `    name: ${JSON.stringify(sensorName)}\n`;
             }
 
             // Temperature sensors
             const tempLabel = this.t.liveData.groups.T;
             for (let i = 0; i < this.device.tempSensors.length; i++) {
                 const sensor = this.device.tempSensors[i];
-                const slot = sensor.slot || (i + 1);
+                // Unassigned sensors (slot 0) send no data: inventing a slot from the list
+                // index could duplicate the tag of an assigned sensor
+                if (!(sensor.slot > 0)) continue;
+                const slot = sensor.slot;
                 const tempName = this.channelNames.temp[sensor.addr];
                 const sensorName = tempName || `${tempLabel} ${slot}`;
 
                 yaml += `  - platform: emontx\n`;
                 yaml += `    tag_name: "T${slot}"\n`;
-                yaml += `    name: "${sensorName}"\n`;
+                yaml += `    name: ${JSON.stringify(sensorName)}\n`;
             }
 
             this.generatedYaml = yaml;

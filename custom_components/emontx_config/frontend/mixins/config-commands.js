@@ -94,6 +94,14 @@ const ConfigCommandsMixin = {
                 const change = changes[i];
                 this.applyProgress = { current: i, total: changes.length, currentItem: this.getChangeLabel(change) };
 
+                // Never send a blank or non-numeric field (it would go out as NaN or 0)
+                if (!this.changeValuesValid(change)) {
+                    const errorMsg = this.t.config?.invalidValue || 'Invalid value - enter a number';
+                    this.log(`Failed to apply: ${this.getChangeLabel(change)} — ${errorMsg}`, 'error');
+                    failedChanges.push({ ...change, errorMessage: errorMsg });
+                    continue;
+                }
+
                 try {
                     // Get the acknowledgment pattern for this change type
                     const ackPattern = this.getAckPattern(change);
@@ -249,6 +257,12 @@ const ConfigCommandsMixin = {
                 case 'tempSlot':
                     // Update originalDevice.tempSensors with the new slot
                     if (this.originalDevice.tempSensors) {
+                        // Mirror the firmware: the sensor previously saved in this slot loses it
+                        for (const s of this.originalDevice.tempSensors) {
+                            if (s.addr !== change.addr && s.slot === change.slot) {
+                                s.slot = 0;
+                            }
+                        }
                         const origSensor = this.originalDevice.tempSensors.find(s => s.addr === change.addr);
                         if (origSensor) {
                             origSensor.slot = change.slot;
@@ -330,6 +344,31 @@ const ConfigCommandsMixin = {
             }
         },
 
+        changeValuesValid(change) {
+            const isNum = v => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v));
+            const optional = v => v === undefined || isNum(v);
+            const d = this.device;
+            switch (change.type) {
+                case 'vchannel': {
+                    const v = d.vchannels[change.index];
+                    return isNum(v.vcal) && optional(v.vphase);
+                }
+                case 'ichannel': {
+                    const c = d.ichannels[change.index];
+                    return isNum(c.ical) && Number(c.ical) !== 0 && optional(c.ilead);
+                }
+                case 'opa': {
+                    const o = d.opa[change.index];
+                    return o.func === 'o' || isNum(o.period);
+                }
+                case 'rfNode': return isNum(d.rfNode);
+                case 'rfGroup': return isNum(d.rfGroup);
+                case 'rfPower': return isNum(d.rfPower);
+                case 'datalog': return isNum(d.datalog);
+                default: return true;
+            }
+        },
+
         getChangeLabel(change) {
             switch (change.type) {
                 case 'vchannel': return `V${change.index + 1}`;
@@ -361,12 +400,6 @@ const ConfigCommandsMixin = {
                 this.failedOpaMessages = {};
                 this.log('Changes discarded', 'info');
             }
-        },
-
-        setVcal() {
-            this.writeToStream('k0 ' + parseFloat(this.device.vcal).toFixed(2) + ' 0');
-            this.changes = true;
-            this.hasUnsavedChanges = true;
         },
 
         setVchannel(i) {
@@ -618,18 +651,6 @@ const ConfigCommandsMixin = {
         setRfPower() {
             const power = Math.max(0, Math.min(31, Math.round(this.device.rfPower)));
             this.writeToStream('p' + power);
-            this.changes = true;
-            this.hasUnsavedChanges = true;
-        },
-
-        setPulse() {
-            this.writeToStream('m' + (this.device.pulse ? '1 ' + this.device.pulsePeriod : '0'));
-            this.changes = true;
-            this.hasUnsavedChanges = true;
-        },
-
-        setPulsePeriod() {
-            this.writeToStream('m1 ' + Math.round(this.device.pulsePeriod));
             this.changes = true;
             this.hasUnsavedChanges = true;
         },

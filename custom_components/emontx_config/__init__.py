@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 import voluptuous as vol
@@ -29,6 +30,38 @@ CONF_FIRMWARE_SETTINGS = "firmware_settings"
 # Flags to track if commands/services have been registered
 WEBSOCKET_REGISTERED = "websocket_registered"
 SERVICE_REGISTERED = "service_registered"
+STATIC_REGISTERED = "static_registered"
+FLAGS = (WEBSOCKET_REGISTERED, SERVICE_REGISTERED, STATIC_REGISTERED)
+
+MAX_NAME_LENGTH = 100
+MAX_URL_LENGTH = 500
+
+_name = vol.All(str, vol.Length(max=MAX_NAME_LENGTH))
+_opt_str = vol.Any(None, vol.All(str, vol.Length(max=MAX_URL_LENGTH)))
+
+# { device: { "ct" | "voltage" | "opa" | "temp" | ...: { channel key: name } } }
+CHANNEL_NAMES_SCHEMA = vol.Schema({_name: {_name: {_name: _name}}})
+
+FIRMWARE_SETTINGS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("check_frequency"): _opt_str,
+        vol.Optional("last_check"): vol.Any(None, vol.Coerce(float)),
+        vol.Optional("latest_version"): _opt_str,
+        vol.Optional("latest_bin_url"): _opt_str,
+        vol.Optional("update_available"): vol.Any(None, bool),
+        vol.Optional("firmware_repo"): _opt_str,
+        vol.Optional("firmware_direct_url"): _opt_str,
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+
+SEND_COMMAND_SCHEMA = vol.Schema(
+    {
+        # ESPHome device name as used in its service names (esphome.<device>_send_command)
+        vol.Required("device"): vol.All(cv.string, vol.Match(r"^[a-z0-9_]+$")),
+        vol.Required("command"): vol.All(cv.string, vol.Length(min=1, max=200)),
+    }
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,12 +111,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not hass.data[DOMAIN].get(SERVICE_REGISTERED):
         async def send_command(call: ServiceCall) -> None:
             """Send a command to the emonTx via ESPHome."""
-            command = call.data.get("command", "")
-            device = call.data.get("device", "")
-
-            if not device:
-                _LOGGER.error("No ESPHome device specified in service call")
-                return
+            command = call.data["command"]
+            device = call.data["device"]
 
             # Call the ESPHome service
             await hass.services.async_call(
@@ -94,7 +123,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             _LOGGER.debug("Sent command to %s: %s", device, command)
 
-        hass.services.async_register(DOMAIN, "send_command", send_command)
+        # Admin only: it can send any serial command (reset, unlock...) to the device
+        async_register_admin_service(
+            hass, DOMAIN, "send_command", send_command, schema=SEND_COMMAND_SCHEMA
+        )
         hass.data[DOMAIN][SERVICE_REGISTERED] = True
 
     return True
@@ -111,7 +143,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Check if this was the last entry
     remaining_entries = [
         eid for eid in hass.data[DOMAIN]
-        if eid not in (WEBSOCKET_REGISTERED, SERVICE_REGISTERED)
+        if eid not in FLAGS
     ]
     if not remaining_entries:
         # Unregister service when last entry is removed
@@ -128,10 +160,13 @@ async def _async_register_panel(hass: HomeAssistant, entry: ConfigEntry) -> None
     # Get the path to the frontend files
     frontend_path = os.path.join(os.path.dirname(__file__), "frontend")
 
-    # Register static path for frontend files
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig("/emontx_config_static", frontend_path, cache_headers=False)]
-    )
+    # Register static path for frontend files, once: the route cannot be removed,
+    # so registering it again when the entry is reloaded would add a duplicate
+    if not hass.data[DOMAIN].get(STATIC_REGISTERED):
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig("/emontx_config_static", frontend_path, cache_headers=False)]
+        )
+        hass.data[DOMAIN][STATIC_REGISTERED] = True
 
     # The version in the URL busts the browser cache: panel.html passes it on to
     # every script and asset, so a new release never runs stale cached files.
@@ -156,6 +191,7 @@ async def _async_register_panel(hass: HomeAssistant, entry: ConfigEntry) -> None
         vol.Required("type"): "emontx_config/get_channel_names",
     }
 )
+@websocket_api.require_admin
 @callback
 def websocket_get_channel_names(
     hass: HomeAssistant,
@@ -178,9 +214,10 @@ def websocket_get_channel_names(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "emontx_config/save_channel_names",
-        vol.Required("channel_names"): dict,
+        vol.Required("channel_names"): CHANNEL_NAMES_SCHEMA,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def websocket_save_channel_names(
     hass: HomeAssistant,
@@ -197,9 +234,13 @@ async def websocket_save_channel_names(
     entry = entries[0]
     channel_names = msg["channel_names"]
 
-    # Merge with existing options
+    # Merge per device: a client that only knows some devices' names (e.g. its
+    # initial load failed) must not erase the names of the others
+    merged = dict(entry.options.get(CONF_CHANNEL_NAMES, {}))
+    merged.update(channel_names)
+
     new_options = dict(entry.options)
-    new_options[CONF_CHANNEL_NAMES] = channel_names
+    new_options[CONF_CHANNEL_NAMES] = merged
 
     # Update the config entry options
     hass.config_entries.async_update_entry(entry, options=new_options)
@@ -213,6 +254,7 @@ async def websocket_save_channel_names(
         vol.Required("type"): "emontx_config/get_firmware_settings",
     }
 )
+@websocket_api.require_admin
 @callback
 def websocket_get_firmware_settings(
     hass: HomeAssistant,
@@ -234,9 +276,10 @@ def websocket_get_firmware_settings(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "emontx_config/save_firmware_settings",
-        vol.Required("firmware_settings"): dict,
+        vol.Required("firmware_settings"): FIRMWARE_SETTINGS_SCHEMA,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 async def websocket_save_firmware_settings(
     hass: HomeAssistant,

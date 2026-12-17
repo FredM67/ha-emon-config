@@ -48,7 +48,6 @@ ha-emon-config/
 │       └── frontend/            # Vue.js frontend application
 │           ├── panel.html       # Main entry point
 │           ├── panel.css        # Global styles
-│           ├── oem_proxy.html   # OEM documentation proxy
 │           ├── components/      # Vue components
 │           │   ├── config-tab.js
 │           │   ├── terminal-tab.js
