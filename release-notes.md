@@ -1,4 +1,4 @@
-## What's new in v1.8.8
+## What's new in v1.8.8-beta.1
 
 ### The panel works without internet access
 
