@@ -187,7 +187,28 @@
         "channelNamesBackupDesc": "Kanalnamen exportieren oder importieren für Backup oder Migration zu einer neuen Home Assistant Installation."
     },
     "autoCalibration": {
-        "title": "Automatische Kalibrierung", "open": "Automatisch kalibrieren", "description": "Die Spannung jeder Phase oder mehrere CTs mit einer bekannten Referenz kalibrieren. Die Firmware speichert jede erfolgreiche Kalibrierung automatisch.", "current": "Strom", "voltage": "Spannung", "currentHelp": "Alle ausgewählten CTs um denselben Leiter mit einer stabilen, bekannten Last legen.", "voltageHelp": "Alle ausgewählten Spannungseingänge an dieselbe Quelle anschließen und die Spannung eines offiziellen oder MID-Zählers verwenden.", "selectChannels": "Kanäle auswählen", "selectAll": "Alle auswählen", "selectNone": "Keine auswählen", "input": "Eingang", "actualCurrent": "Tatsächlicher Laststrom", "referenceVoltage": "Referenzspannung", "warning": "Die Kalibrierung kann bis zu eine Minute pro Kanal dauern. Last oder Spannung stabil halten.", "start": "Kalibrierung starten", "calibrating": "Kalibrierung läuft...", "complete": "Kalibrierung abgeschlossen", "measured": "Gemessen", "actual": "Tatsächlich", "newCalibration": "Neue Kalibrierung", "cancel": "Abbrechen", "close": "Schließen"
+        "title": "Automatische Kalibrierung",
+        "open": "Automatisch kalibrieren",
+        "description": "Die Spannung jeder Phase oder mehrere CTs mit einer bekannten Referenz kalibrieren. Die Firmware speichert jede erfolgreiche Kalibrierung automatisch.",
+        "current": "Strom",
+        "voltage": "Spannung",
+        "currentHelp": "Alle ausgewählten CTs um denselben Leiter mit einer stabilen, bekannten Last legen.",
+        "voltageHelp": "Alle ausgewählten Spannungseingänge an dieselbe Quelle anschließen und die Spannung eines offiziellen oder MID-Zählers verwenden.",
+        "selectChannels": "Kanäle auswählen",
+        "selectAll": "Alle auswählen",
+        "selectNone": "Keine auswählen",
+        "input": "Eingang",
+        "actualCurrent": "Tatsächlicher Laststrom",
+        "referenceVoltage": "Referenzspannung",
+        "warning": "Die Kalibrierung kann bis zu eine Minute pro Kanal dauern. Last oder Spannung stabil halten.",
+        "start": "Kalibrierung starten",
+        "calibrating": "Kalibrierung läuft...",
+        "complete": "Kalibrierung abgeschlossen",
+        "measured": "Gemessen",
+        "actual": "Tatsächlich",
+        "newCalibration": "Neue Kalibrierung",
+        "cancel": "Abbrechen",
+        "close": "Schließen"
     },
     "terminal": {
         "title": "Serieller Monitor",
@@ -284,7 +305,15 @@
         "setCancel": "Abbrechen"
     },
     "tempSensors": {
-        "applyFirst": "Sie haben ausstehende Änderungen. Vor dem Speichern anwenden?"
+        "applyFirst": "Sie haben ausstehende Änderungen. Vor dem Speichern anwenden?",
+        "clearSlotTitle": "Temperatur-Slot leeren",
+        "clearSlotMessage": "Möchten Sie den Temperatur-Slot T{slot} wirklich leeren?",
+        "clearAllTitle": "Alle Temperatur-Slots leeren",
+        "clearAllMessage": "Möchten Sie wirklich alle Zuordnungen der Temperatursensoren löschen?",
+        "clearWarning": "Der Sensor wird zu den nicht zugeordneten Sensoren verschoben.",
+        "confirmClear": "Slot leeren",
+        "confirmClearAll": "Alle löschen",
+        "cancel": "Abbrechen"
     },
     "bulk": {
         "button": "Sammeleinstellung",
