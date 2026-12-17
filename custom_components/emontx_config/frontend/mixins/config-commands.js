@@ -251,6 +251,13 @@ const ConfigCommandsMixin = {
                 case 'json':
                     this.$set(this.originalDevice, 'json', this.device.json);
                     break;
+                case 'vcal':
+                    this.$set(this.originalDevice, 'vcal', this.device.vcal);
+                    break;
+                case 'pulse':
+                    this.$set(this.originalDevice, 'pulse', this.device.pulse);
+                    this.$set(this.originalDevice, 'pulsePeriod', this.device.pulsePeriod);
+                    break;
                 case 'serial':
                     this.$set(this.originalDevice, 'serial', this.device.serial);
                     break;
@@ -296,6 +303,10 @@ const ConfigCommandsMixin = {
                     return 'datalog =';
                 case 'json':
                     return 'json =';
+                case 'vcal':
+                    return 'vCal =';
+                case 'pulse':
+                    return 'pulse =';
                 case 'tempSlot':
                     return `1W_addr${change.slot} =`;
                 default:
@@ -335,6 +346,12 @@ const ConfigCommandsMixin = {
                 case 'json':
                     this.setJson();
                     break;
+                case 'vcal':
+                    this.setVcal();
+                    break;
+                case 'pulse':
+                    this.setPulse();
+                    break;
                 case 'serial':
                     this.setSerialMode();
                     break;
@@ -365,6 +382,8 @@ const ConfigCommandsMixin = {
                 case 'rfGroup': return isNum(d.rfGroup);
                 case 'rfPower': return isNum(d.rfPower);
                 case 'datalog': return isNum(d.datalog);
+                case 'vcal': return isNum(d.vcal) && Number(d.vcal) > 0;
+                case 'pulse': return !d.pulse || isNum(d.pulsePeriod);
                 default: return true;
             }
         },
@@ -381,6 +400,8 @@ const ConfigCommandsMixin = {
                 case 'rfPower': return 'RF Power';
                 case 'datalog': return 'Datalog';
                 case 'json': return 'JSON';
+                case 'vcal': return 'vCal';
+                case 'pulse': return 'Pulse';
                 case 'serial': return 'Serial Output';
                 case 'tempSlot': return `T${change.slot}`;
                 default: return change.type;
@@ -655,6 +676,22 @@ const ConfigCommandsMixin = {
             this.hasUnsavedChanges = true;
         },
 
+        // Old emonTx firmware (avrdb): "k0 <vCal>" sets the calibration of every voltage input
+        setVcal() {
+            this.writeToStream('k0 ' + Number(this.device.vcal).toFixed(2));
+            this.changes = true;
+            this.hasUnsavedChanges = true;
+        },
+
+        // Old emonTx firmware (avrdb): "m1 <period>" / "m0 <period>". The firmware also
+        // stores the period when switching off, so always send it
+        setPulse() {
+            const period = Math.round(Number(this.device.pulsePeriod)) || 0;
+            this.writeToStream('m' + (this.device.pulse ? 1 : 0) + ' ' + period);
+            this.changes = true;
+            this.hasUnsavedChanges = true;
+        },
+
         setDatalog() {
             this.writeToStream('d' + parseFloat(this.device.datalog));
             this.changes = true;
@@ -875,7 +912,9 @@ const ConfigCommandsMixin = {
             // Wait for the device to finish saving before sending anything else: the
             // firmware has a single command buffer, and a command arriving while it
             // writes the EEPROM is merged into 's' ("sol"), so neither runs (#27)
-            const saved = this.waitForResponse(/Saving configuration to NVM\.\.\. Done|No changes to save/, 10000);
+            // emon32: "> Saving configuration to NVM... Done!" / "> No changes to save."
+            // old emonTx (avrdb): "Done. New config saved to EEPROM"
+            const saved = this.waitForResponse(/Saving configuration to NVM\.\.\. Done|No changes to save|New config saved to EEPROM/, 10000);
             this.writeToStream('s');
             try {
                 await saved;

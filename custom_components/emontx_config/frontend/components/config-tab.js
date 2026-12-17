@@ -130,6 +130,11 @@ Vue.component('config-tab', {
                     return this.device.rfPower !== this.originalDevice.rfPower;
                 case 'datalog':
                     return this.device.datalog !== this.originalDevice.datalog;
+                case 'vcal':
+                    return this.device.vcal !== this.originalDevice.vcal;
+                case 'pulse':
+                    return this.device.pulse !== this.originalDevice.pulse ||
+                           this.device.pulsePeriod !== this.originalDevice.pulsePeriod;
                 case 'json':
                     return this.device.json !== this.originalDevice.json;
                 case 'serial':
@@ -272,7 +277,8 @@ Vue.component('config-tab', {
                 <!-- CALIBRATION SUB-TAB -->
                 <div v-show="configSubTab === 'calibration'">
 
-                <div class="card calibration-card">
+                <!-- emon32 only: on the old emonTx firmware 'i' is an alias of 'n' (RF node ID) -->
+                <div class="card calibration-card" v-if="device.hardware === 'emonPi3'">
                     <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
                         <span>{{ t.autoCalibration.title }}</span>
                         <button type="button" class="btn btn-sm btn-primary" @click="$emit('open-auto-calibration')" :disabled="!emontxConnected">
@@ -281,6 +287,17 @@ Vue.component('config-tab', {
                     </div>
                     <div class="card-body calibration-card-body">
                         {{ t.autoCalibration.description }}
+                    </div>
+                </div>
+
+                <!-- Voltage calibration (old emonTx firmware: one vCal for all voltage inputs) -->
+                <div class="card" v-if="device.hardware && device.hardware !== 'emonPi3'">
+                    <div class="card-header">{{ t.config.voltageCalibration }}</div>
+                    <div class="card-body">
+                        <div class="form-group" :class="{ 'field-changed': isFieldChanged('vcal') }">
+                            <label>{{ t.config.vCal }}</label>
+                            <input type="number" step="0.01" v-model.number="device.vcal" :disabled="!emontxConnected" />
+                        </div>
                     </div>
                 </div>
 
@@ -457,6 +474,25 @@ Vue.component('config-tab', {
                     @update-channel-name="(type, key, value) => $emit('update-channel-name', type, key, value)"
                 ></temp-sensors-section>
 
+                <!-- Pulse input (old emonTx firmware) -->
+                <div class="card" v-if="device.hardware && device.hardware !== 'emonPi3'">
+                    <div class="card-header">{{ t.config.pulseSettings }}</div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="device-info-table">
+                                <tr>
+                                    <th>{{ t.config.pulseInput }}</th>
+                                    <th>{{ t.config.pulsePeriod }}</th>
+                                </tr>
+                                <tr :class="{ 'row-changed': isFieldChanged('pulse') }">
+                                    <td><input type="checkbox" v-model="device.pulse" :disabled="!emontxConnected" /></td>
+                                    <td><input type="number" min="0" v-model.number="device.pulsePeriod" :disabled="!emontxConnected || !device.pulse" style="width:80px" /></td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
                 </div><!-- END SENSORS SUB-TAB -->
 
                 <!-- MISC SUB-TAB -->
@@ -485,7 +521,7 @@ Vue.component('config-tab', {
                                     <td>
                                         <span v-if="!device.rfBand || !device.rfBand.includes('433')">{{ device.rfBand }}</span>
                                         <span v-else>433 MHz</span>
-                                        <label v-if="device.rfBand && device.rfBand.includes('433')" style="margin-left: 10px; font-size: 12px;" :class="{ 'field-changed': isFieldChanged('rf433Toggle') }">
+                                        <label v-if="device.hardware === 'emonPi3' && device.rfBand && device.rfBand.includes('433')" style="margin-left: 10px; font-size: 12px;" :class="{ 'field-changed': isFieldChanged('rf433Toggle') }">
                                             <input type="checkbox" v-model="device.rf433High" :disabled="!emontxConnected" style="margin-right: 4px;" />
                                             {{ t.config.compatMode }}
                                         </label>

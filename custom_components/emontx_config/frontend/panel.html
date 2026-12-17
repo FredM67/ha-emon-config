@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>emonPi/Tx Configuration</title>
-    <script src="https://cdn.jsdelivr.net/npm/vue@2.7.14/dist/vue.min.js"></script>
+    <!-- Vue 2.7.16 ships with the integration (vendor/): the panel works without internet access -->
+    <script src="/emontx_config_static/vendor/vue-2.7.16.min.js"></script>
     <script>
         // Cache busting: the backend opens panel.html?v=<version>; every asset gets the
         // same query, so a new release never runs stale cached files.
@@ -304,7 +305,7 @@
             el: '#app',
             mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data: {
-                integrationVersion: '1.8.7',
+                integrationVersion: '1.8.8',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,
@@ -543,6 +544,14 @@
                     if (curr.datalog !== orig.datalog) changes.push({ type: 'datalog' });
                     if (curr.json !== orig.json) changes.push({ type: 'json' });
                     if (curr.serial !== orig.serial) changes.push({ type: 'serial' });
+
+                    // Old emonTx firmware (avrdb): one voltage calibration and the pulse input
+                    if (curr.hardware && curr.hardware !== 'emonPi3') {
+                        if (curr.vcal !== orig.vcal) changes.push({ type: 'vcal' });
+                        if (curr.pulse !== orig.pulse || (curr.pulse && curr.pulsePeriod !== orig.pulsePeriod)) {
+                            changes.push({ type: 'pulse' });
+                        }
+                    }
 
                     return changes;
                 }

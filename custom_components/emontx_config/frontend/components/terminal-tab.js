@@ -2,6 +2,10 @@
  * Terminal Tab Component
  * Serial terminal for direct communication with the emonPi/Tx device
  */
+
+// Oldest lines are dropped beyond this (copy and download keep these last lines)
+const TERMINAL_MAX_LINES = 2000;
+
 Vue.component('terminal-tab', {
     props: {
         t: Object,
@@ -117,6 +121,10 @@ Vue.component('terminal-tab', {
                 line.className = type;
                 line.textContent = `[${time}] ${message}`;
                 terminal.appendChild(line);
+                // Keep the DOM bounded when the panel stays open for days
+                while (terminal.childElementCount > TERMINAL_MAX_LINES) {
+                    terminal.removeChild(terminal.firstElementChild);
+                }
                 if (this.terminalAutoscroll) {
                     terminal.scrollTop = terminal.scrollHeight;
                 }

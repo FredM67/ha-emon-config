@@ -87,12 +87,9 @@ const DataParserMixin = {
                         this.$set(this.device.ichannels[c], 'energy', sensorData[eKey] + ' Wh');
                     }
                 }
-            } else if (line.includes(' = ') || line.includes('> Error:') || line.match(/^\d+\s+\[->/) || line.match(/^\[\d\]/) ||
-                       line.includes('[end]') || line.startsWith('> ') || line.startsWith('Settings:') ||
-                       (this.pendingCalibration && (line.includes('calibration') || /[IV]RMS/.test(line))) ) {
-                // Process configuration lines, errors, temperature sensor list (ol) and saved sensors (on)
-                // with their [end] marker, command acks ("> ..."), the old firmware's 'Settings:' header,
-                // and auto-calibration results
+            } else {
+                // Every other line goes to processLine: each of its handlers matches only
+                // its own lines (an allow-list here kept dropping lines a handler needed)
                 this.processLine(line);
             }
         },

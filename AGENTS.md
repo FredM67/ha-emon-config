@@ -10,13 +10,13 @@ pip install -r requirements_test.txt
 pytest                                 # Linux/macOS only
 ```
 
-Tests use `pytest-homeassistant-custom-component` and are fully async (`asyncio_mode = auto`). They do **not** run on Windows: the HA test harness imports `fcntl`. On Windows, check Python changes with `python -m py_compile` and rely on the `Tests` workflow, which runs both commands above on every push and PR. There is no JS test setup; frontend changes are checked by reading the code and trying them in Home Assistant.
+Tests use `pytest-homeassistant-custom-component` and are fully async (`asyncio_mode = auto`). They do **not** run on Windows: the HA test harness imports `fcntl`. On Windows, check Python changes with `python -m py_compile` and rely on the `Tests` workflow, which runs both commands above on every push and PR. Frontend logic is tested in `tests/test_frontend.py`: it loads the real mixins into V8 (`mini-racer`) and feeds them the emon32 firmware's exact serial output (harness in `tests/frontend_harness.js`). When the parser or a command flow changes, add a scenario there with the firmware's lines copied from `emon32-fw`. Anything visual still needs trying in Home Assistant.
 
 CI (`.github/workflows/`): `Tests`, `Validate HACS`, `Validate hassfest`, and `Dependency Review` on PRs. Third-party actions are pinned to a commit SHA; Dependabot updates them.
 
 ## Development Workflow
 
-No build step — the frontend is vanilla Vue.js 2.x loaded from CDN. To iterate:
+No build step — the frontend is vanilla Vue.js 2.7, shipped in `frontend/vendor/` (no CDN, so the panel works offline; the file is marked `-text` in `.gitattributes` to stay byte-identical to the npm release). To change it, run `python scripts/update_vue.py <version>`: it checks the npm tarball against the registry's sha512 and updates `panel.html`. 2.7.16 is the final Vue 2 release. To iterate:
 
 1. Copy `custom_components/emontx_config/` to your HA `config/custom_components/`
 2. Restart Home Assistant once (panel registration)
@@ -57,6 +57,25 @@ Single-page Vue.js 2.x app loaded in an iframe. Entry point is `panel.html` whic
 **Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`, plus `temp-sensors-section.js` (DS18B20 slot assignment, drag and drop) and `lock-banner.js` (warning shown while the device is locked).
 
 **i18n**: `frontend/i18n/*.json` (en, fr, de, es, it) — UI strings. `translations/*.json` is for the HA config flow only. When adding a new i18n key, add it to **all five** language files; untranslated languages can copy the English string. `scripts/check_i18n.py` (also run in CI) fails when a file has missing or extra keys.
+
+### Supported firmware: two families
+
+The panel must work with both. Check every parser or command change against both sources (`emon32-fw` and `avrdb_firmware`, cloned next to this repo):
+
+| | emon32 (emonPi3, emonTx6) | avrdb (emonTx4, emonTx5, emonPi2) |
+|---|---|---|
+| `hardware =` | always `emonPi3`, also on an emonTx6 | `emonTx4`, `emonTx5`, `emonPi2` |
+| `firmware =` | not printed (`version =` only) | `emon_DB_6CT`, `emon_DB_12CT`, `emon_CM_6CT` |
+| Voltage cal. | `k1`–`k3` per voltage, `vCal1 =` | `k0 <vCal>` for all inputs, `vCal =` |
+| CT cal. | `k4+` (CT1 = `k4`) with active and V channels | `k<n> <ical> <lead>` (CT1 = `k1`) |
+| `m` | OPA configuration | pulse input: `m<0\|1> <period>`, `pulse =` |
+| `i` | auto-calibration (`i<n> a <ref>`) | **alias of `n`: sets the RF node ID** |
+| `x` | 433 MHz variant | exit |
+| `o…` | 1-Wire sensors (`ol`, `on`, `o<n>`, `oc`) | not supported |
+| Save `s` | `> Saving configuration to NVM... Done!` / `> No changes to save.` | `Saving...` then `Done. New config saved to EEPROM` |
+| Errors | `> Error: …` | no error lines |
+
+The UI tells them apart with `device.hardware === 'emonPi3'`. emon32-only features (auto-calibration, OPA, temperature slots, the 433 MHz toggle) must stay behind that check; avrdb-only ones (single vCal, pulse) behind `device.hardware && device.hardware !== 'emonPi3'`. `tests/test_frontend.py` has scenarios for both families.
 
 ### Communication chain
 
