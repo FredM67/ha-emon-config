@@ -16,7 +16,7 @@ CI (`.github/workflows/`): `Tests`, `Validate HACS`, `Validate hassfest`, and `D
 
 ## Development Workflow
 
-No build step — the frontend is vanilla Vue.js 2.7, shipped in `frontend/vendor/` (no CDN, so the panel works offline; the file is marked `-text` in `.gitattributes` to stay byte-identical to the npm release). To iterate:
+No build step — the frontend is vanilla Vue.js 2.7, shipped in `frontend/vendor/` (no CDN, so the panel works offline; the file is marked `-text` in `.gitattributes` to stay byte-identical to the npm release). To change it, run `python scripts/update_vue.py <version>`: it checks the npm tarball against the registry's sha512 and updates `panel.html`. 2.7.16 is the final Vue 2 release. To iterate:
 
 1. Copy `custom_components/emontx_config/` to your HA `config/custom_components/`
 2. Restart Home Assistant once (panel registration)

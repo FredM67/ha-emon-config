@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>emonPi/Tx Configuration</title>
-    <!-- Vue 2.7.14 ships with the integration (vendor/): the panel works without internet access -->
-    <script src="/emontx_config_static/vendor/vue-2.7.14.min.js"></script>
+    <!-- Vue 2.7.16 ships with the integration (vendor/): the panel works without internet access -->
+    <script src="/emontx_config_static/vendor/vue-2.7.16.min.js"></script>
     <script>
         // Cache busting: the backend opens panel.html?v=<version>; every asset gets the
         // same query, so a new release never runs stale cached files.
@@ -305,7 +305,7 @@
             el: '#app',
             mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data: {
-                integrationVersion: '1.8.8-beta.1',
+                integrationVersion: '1.8.8-beta.2',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,

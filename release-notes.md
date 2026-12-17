@@ -1,4 +1,4 @@
-## What's new in v1.8.8-beta.1
+## What's new in v1.8.8-beta.2
 
 ### Fix: emonTx4, emonTx5 and emonPi2 (avrdb firmware)
 
@@ -10,6 +10,7 @@
 ### The panel works without internet access
 
 - Vue.js now ships with the integration instead of being loaded from a CDN, so the panel also opens on Home Assistant installations without internet access, or where the CDN is blocked
+- Vue.js updated from 2.7.14 to 2.7.16, the final Vue 2 release
 
 ### Long-running panel
 
@@ -22,6 +23,7 @@
 ### For contributors
 
 - New frontend tests run the panel's parser and command logic against the firmware's exact output, in CI
+- `scripts/update_vue.py <version>` replaces the bundled Vue.js with a release checked against the npm registry
 
 ## What's new in v1.8.7
 
