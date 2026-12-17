@@ -1,3 +1,21 @@
+## What's new in v1.8.8
+
+### The panel works without internet access
+
+- Vue.js now ships with the integration instead of being loaded from a CDN, so the panel also opens on Home Assistant installations without internet access, or where the CDN is blocked
+
+### Long-running panel
+
+- The serial terminal keeps the last 2000 lines, so a panel left open for days no longer slows down the browser
+
+### More robust serial parsing
+
+- Every line from the device now reaches the parser; previously only lines on a fixed list did, and each line missing from that list broke a feature (sensor lists, calibration results, the upgrade notice)
+
+### For contributors
+
+- New frontend tests run the panel's parser and command logic against the firmware's exact output, in CI
+
 ## What's new in v1.8.7
 
 ### Fix: automatic calibration reports its result

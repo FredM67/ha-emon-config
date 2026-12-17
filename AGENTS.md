@@ -10,13 +10,13 @@ pip install -r requirements_test.txt
 pytest                                 # Linux/macOS only
 ```
 
-Tests use `pytest-homeassistant-custom-component` and are fully async (`asyncio_mode = auto`). They do **not** run on Windows: the HA test harness imports `fcntl`. On Windows, check Python changes with `python -m py_compile` and rely on the `Tests` workflow, which runs both commands above on every push and PR. There is no JS test setup; frontend changes are checked by reading the code and trying them in Home Assistant.
+Tests use `pytest-homeassistant-custom-component` and are fully async (`asyncio_mode = auto`). They do **not** run on Windows: the HA test harness imports `fcntl`. On Windows, check Python changes with `python -m py_compile` and rely on the `Tests` workflow, which runs both commands above on every push and PR. Frontend logic is tested in `tests/test_frontend.py`: it loads the real mixins into V8 (`mini-racer`) and feeds them the emon32 firmware's exact serial output (harness in `tests/frontend_harness.js`). When the parser or a command flow changes, add a scenario there with the firmware's lines copied from `emon32-fw`. Anything visual still needs trying in Home Assistant.
 
 CI (`.github/workflows/`): `Tests`, `Validate HACS`, `Validate hassfest`, and `Dependency Review` on PRs. Third-party actions are pinned to a commit SHA; Dependabot updates them.
 
 ## Development Workflow
 
-No build step — the frontend is vanilla Vue.js 2.x loaded from CDN. To iterate:
+No build step — the frontend is vanilla Vue.js 2.7, shipped in `frontend/vendor/` (no CDN, so the panel works offline; the file is marked `-text` in `.gitattributes` to stay byte-identical to the npm release). To iterate:
 
 1. Copy `custom_components/emontx_config/` to your HA `config/custom_components/`
 2. Restart Home Assistant once (panel registration)

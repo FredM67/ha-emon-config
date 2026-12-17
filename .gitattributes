@@ -1,0 +1,2 @@
+# Vendored third-party files: keep them byte-identical to the published release
+custom_components/emontx_config/frontend/vendor/** -text
