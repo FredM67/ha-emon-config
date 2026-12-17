@@ -2,7 +2,7 @@
  * Accumulators Tab Component
  * Displays and manages energy and pulse accumulators
  */
-Vue.component('accumulators-tab', {
+EmonVue.component('accumulators-tab', {
     props: {
         t: Object,
         device: Object,
@@ -77,7 +77,9 @@ Vue.component('accumulators-tab', {
                                 <th>{{ t.accumulators.value }}</th>
                                 <th v-if="device.hardware === 'emonPi3'">{{ t.accumulators.action }}</th>
                             </tr>
-                            <tr v-for="n in energyChannelCount" v-if="isEnergyChannelActive(n)" :key="'e'+n">
+                            <!-- Vue 3: v-if runs before v-for on one element, so the loop is on a template -->
+                            <template v-for="n in energyChannelCount" :key="'e'+n">
+                            <tr v-if="isEnergyChannelActive(n)">
                                 <td>E{{ n }}</td>
                                 <td><span v-if="getCtName(n)" class="friendly-name">{{ getCtName(n) }}</span><span v-else style="color: #999;">-</span></td>
                                 <td>{{ liveData['E' + n] || '0' }} Wh</td>
@@ -92,6 +94,7 @@ Vue.component('accumulators-tab', {
                                     </div>
                                 </td>
                             </tr>
+                            </template>
                         </table>
                     </div>
                 </div>

@@ -2,7 +2,7 @@
  * Live Data Tab Component
  * Displays real-time sensor data from the emonPi/Tx device
  */
-Vue.component('live-data-tab', {
+EmonVue.component('live-data-tab', {
     props: {
         t: Object,
         device: Object,
@@ -355,10 +355,12 @@ Vue.component('live-data-tab', {
                         <div v-for="group in globalGroups" :key="group.prefix" class="global-readings-group">
                             <h4 style="margin: 0 0 8px 0; color: #666; font-size: 14px;">{{ getGroupLabel(group.prefix) }}</h4>
                             <div class="global-readings-items">
-                                <div class="config-item" v-for="(value, key) in group.items" v-if="!isChannelInactive(key)" :key="key">
+                                <template v-for="(value, key) in group.items" :key="key">
+                                <div class="config-item" v-if="!isChannelInactive(key)">
                                     <label>{{ key }}<span v-if="getFriendlyName(key)" class="friendly-name"> - {{ getFriendlyName(key) }}</span></label>
                                     <div class="value">{{ value }}</div>
                                 </div>
+                                </template>
                             </div>
                         </div>
                     </div>
@@ -368,10 +370,12 @@ Vue.component('live-data-tab', {
                         <div v-for="(items, group) in measurementGroups" :key="group" style="margin-bottom: 15px;">
                             <h4 style="margin: 0 0 8px 0; color: #666; font-size: 14px;">{{ getGroupLabel(group) }}</h4>
                             <div class="config-grid">
-                                <div class="config-item" v-for="(value, key) in items" v-if="!isChannelInactive(key)" :key="key">
+                                <template v-for="(value, key) in items" :key="key">
+                                <div class="config-item" v-if="!isChannelInactive(key)">
                                     <label>{{ key }}<span v-if="getFriendlyName(key)" class="friendly-name"> - {{ getFriendlyName(key) }}</span></label>
                                     <div class="value">{{ value }}</div>
                                 </div>
+                                </template>
                             </div>
                         </div>
                     </div>
@@ -385,7 +389,8 @@ Vue.component('live-data-tab', {
                                     <th>{{ t.config.name }}</th>
                                     <th v-for="prefix in ctMetrics" :key="prefix" style="text-align: center;">{{ getMetricLabel(prefix) }}</th>
                                 </tr>
-                                <tr v-for="row in channelRows" v-if="!row.inactive" :key="row.num">
+                                <template v-for="row in channelRows" :key="row.num">
+                                <tr v-if="!row.inactive">
                                     <td>{{ row.num }}</td>
                                     <td>
                                         <span v-if="row.name" class="friendly-name">{{ row.name }}</span>
@@ -393,6 +398,7 @@ Vue.component('live-data-tab', {
                                     </td>
                                     <td v-for="prefix in ctMetrics" :key="prefix" style="text-align: right;">{{ row.values[prefix] }}</td>
                                 </tr>
+                                </template>
                             </table>
                         </div>
 
@@ -400,10 +406,12 @@ Vue.component('live-data-tab', {
                         <div v-for="(items, group) in nonChannelGroups" :key="group" style="margin-bottom: 15px;">
                             <h4 style="margin: 0 0 8px 0; color: #666; font-size: 14px;">{{ getGroupLabel(group) }}</h4>
                             <div class="config-grid">
-                                <div class="config-item" v-for="(value, key) in items" v-if="!isChannelInactive(key)" :key="key">
+                                <template v-for="(value, key) in items" :key="key">
+                                <div class="config-item" v-if="!isChannelInactive(key)">
                                     <label>{{ key }}<span v-if="getFriendlyName(key)" class="friendly-name"> - {{ getFriendlyName(key) }}</span></label>
                                     <div class="value">{{ value }}</div>
                                 </div>
+                                </template>
                             </div>
                         </div>
                     </div>

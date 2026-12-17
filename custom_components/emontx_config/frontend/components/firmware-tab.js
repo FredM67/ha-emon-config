@@ -2,7 +2,7 @@
  * Firmware Tab Component
  * OTA firmware update management for emonTx6 / emonPi3
  */
-Vue.component('firmware-tab', {
+EmonVue.component('firmware-tab', {
     props: {
         t: Object,
         device: Object,

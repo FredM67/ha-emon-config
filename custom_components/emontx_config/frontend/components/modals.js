@@ -4,7 +4,7 @@
  */
 
 // Individual Zero Confirmation Modal
-Vue.component('individual-zero-modal', {
+EmonVue.component('individual-zero-modal', {
     props: {
         show: Boolean,
         t: Object,
@@ -37,7 +37,7 @@ Vue.component('individual-zero-modal', {
 });
 
 // Set Accumulator Value Modal
-Vue.component('set-accumulator-modal', {
+EmonVue.component('set-accumulator-modal', {
     props: {
         show: Boolean,
         t: Object,
@@ -89,7 +89,7 @@ Vue.component('set-accumulator-modal', {
 });
 
 // Zero Energy Confirmation Modal (for zeroing all)
-Vue.component('zero-confirm-modal', {
+EmonVue.component('zero-confirm-modal', {
     props: {
         show: Boolean,
         t: Object
@@ -110,7 +110,7 @@ Vue.component('zero-confirm-modal', {
 });
 
 // Reboot Confirmation Modal
-Vue.component('reboot-confirm-modal', {
+EmonVue.component('reboot-confirm-modal', {
     props: {
         show: Boolean,
         t: Object
@@ -131,7 +131,7 @@ Vue.component('reboot-confirm-modal', {
 });
 
 // Lock Confirmation Modal (locking is deliberate; unlocking is one click)
-Vue.component('lock-confirm-modal', {
+EmonVue.component('lock-confirm-modal', {
     props: {
         show: Boolean,
         t: Object
@@ -151,7 +151,7 @@ Vue.component('lock-confirm-modal', {
 });
 
 // RF Power Warning Modal
-Vue.component('rf-power-warning-modal', {
+EmonVue.component('rf-power-warning-modal', {
     props: {
         show: Boolean,
         t: Object,
@@ -174,7 +174,7 @@ Vue.component('rf-power-warning-modal', {
 });
 
 // Bulk CT Settings Modal
-Vue.component('bulk-ct-modal', {
+EmonVue.component('bulk-ct-modal', {
     props: {
         show: Boolean,
         t: Object,
@@ -213,7 +213,8 @@ Vue.component('bulk-ct-modal', {
             }
         },
         // Reset progress when user changes any setting after completion (allows retry)
-        selectedCts() { this.resetIfComplete(); },
+        // Vue 3: the checkboxes change this array in place, which only a deep watcher sees
+        selectedCts: { handler() { this.resetIfComplete(); }, deep: true },
         applyActive() { this.resetIfComplete(); },
         applyCtType() { this.resetIfComplete(); },
         applyPhase() { this.resetIfComplete(); },
@@ -425,7 +426,7 @@ Vue.component('bulk-ct-modal', {
 });
 
 // Automatic voltage and current calibration workflow
-Vue.component('auto-calibration-modal', {
+EmonVue.component('auto-calibration-modal', {
     props: {
         show: Boolean,
         t: Object,
@@ -584,7 +585,7 @@ Vue.component('auto-calibration-modal', {
 });
 
 // Temperature Slot Clear Confirmation Modal
-Vue.component('temp-slot-clear-modal', {
+EmonVue.component('temp-slot-clear-modal', {
     props: {
         show: Boolean,
         t: Object,
@@ -626,7 +627,7 @@ Vue.component('temp-slot-clear-modal', {
 });
 
 // YAML Generator Modal
-Vue.component('yaml-modal', {
+EmonVue.component('yaml-modal', {
     props: {
         show: Boolean,
         t: Object,

@@ -12,7 +12,8 @@ const ConnectionMixin = {
                 if (window.parent && window.parent.document) {
                     const hassObj = window.parent.document.querySelector('home-assistant');
                     if (hassObj && hassObj.hass && hassObj.hass.connection) {
-                        this.hass = hassObj.hass;
+                        // markRaw: Vue 3 must not wrap HA's own object (and its connection) in a proxy
+                        this.hass = Vue.markRaw(hassObj.hass);
                         this.log('Connected via parent hass object', 'info');
                         this.wsConnected = true;
                         this.subscribeToEvents();
