@@ -22,7 +22,7 @@ HARNESS = Path(__file__).resolve().parent / "frontend_harness.js"
 # started still running. Each test gets fresh results and timers, and builds
 # its own fake Vue instance with makeVm().
 _CTX = py_mini_racer.MiniRacer()
-for _name in ("data-parser.js", "config-commands.js", "yaml-generator.js"):
+for _name in ("data-parser.js", "config-commands.js", "yaml-generator.js", "firmware-update.js"):
     _CTX.eval((MIXINS / _name).read_text(encoding="utf-8"))
 _CTX.eval(HARNESS.read_text(encoding="utf-8"))
 _CTX.eval("Promise.resolve().then(function () {}); 0")  # start any lazy V8 thread now
@@ -397,3 +397,22 @@ async def test_queued_commands_dropped_on_device_switch(js):
     """)
     assert r["sent"] == ["s"]
     assert r["err"] == "Device changed"
+
+
+async def test_flash_failure_keeps_status_and_message(js):
+    # emontx_updater sends "failed" with its reason when the download fails; the
+    # firmware tab shows both once the flash has ended
+    r = js("""
+        var vm = makeVm();
+        vm.handleFlashStatus = FirmwareUpdateMixin.methods.handleFlashStatus.bind(vm);
+        vm.flashingFirmware = true; vm.flashStatus = 'started'; vm.flashMessage = '';
+        vm.handleFlashStatus({ device_id: 'emonwifi', status: 'started', progress: '0', message: 'Downloading firmware' });
+        R.during = [vm.flashingFirmware, vm.flashMessage];
+        vm.handleFlashStatus({ device_id: 'emonwifi', status: 'failed', progress: '0', message: 'Firmware download failed' });
+        R.after = [vm.flashingFirmware, vm.flashStatus, vm.flashMessage];
+        vm.handleFlashStatus({ device_id: 'other-device', status: 'complete', progress: '100', message: '' });
+        R.other = [vm.flashStatus, vm.flashMessage];
+    """)
+    assert r["during"] == [True, "Downloading firmware"]
+    assert r["after"] == [False, "failed", "Firmware download failed"]
+    assert r["other"] == ["failed", "Firmware download failed"]

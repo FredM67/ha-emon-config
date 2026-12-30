@@ -161,6 +161,7 @@
             :checking-firmware="checkingFirmware"
             :flashing-firmware="flashingFirmware"
             :flash-status="flashStatus"
+            :flash-message="flashMessage"
             :flash-progress="flashProgress"
             @update-firmware-frequency="updateFirmwareFrequency"
             @check-firmware-now="checkFirmwareNow"
@@ -310,7 +311,7 @@
         const app = Vue.createApp({
             mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data() { return {
-                integrationVersion: '1.9.0',
+                integrationVersion: '1.9.1',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,
@@ -381,6 +382,7 @@
                 // Firmware flashing
                 flashingFirmware: false,
                 flashStatus: null,
+                flashMessage: '',
                 flashProgress: 0,
                 // i18n
                 lang: 'en',
@@ -662,6 +664,11 @@
                     this.liveData = {};
                     this.hasUnsavedChanges = false;
                     this.deviceLocked = null;
+                    // The result of the last flash belongs to the previous device
+                    if (!this.flashingFirmware) {
+                        this.flashStatus = null;
+                        this.flashMessage = '';
+                    }
                     this.updateChannelNamesForDevice();
                     this.log(`Switched to device: ${this.selectedDevice}`, 'info');
                     this.getDeviceInfo();

@@ -1,3 +1,12 @@
+## What's new in v1.9.1
+
+### Fix: the result of a firmware flash stays visible
+
+- When a flash ends, the Firmware tab now keeps showing whether it succeeded or failed, under the Flash firmware button, until the next flash starts. Before, the result disappeared the moment it arrived and only the panel log had it
+- A failed flash also shows its reason, for example "Firmware download failed" when the device cannot reach the firmware URL
+- While a flash runs, the current step (downloading, writing pages, resetting) is shown under the progress bar
+- To get the failure reported at all when the firmware URL cannot be reached, update the `emontx-ha-bridge` ESPHome components: before, the ESP32 restarted (watchdog) before it could report it
+
 ## What's new in v1.9.0
 
 ### Vue 3
