@@ -213,6 +213,7 @@ const FirmwareUpdateMixin = {
             this._switchingBootloader = false;
             this.flashingFirmware = true;
             this.flashStatus = 'started';
+            this.flashMessage = '';
             this.flashProgress = 0;
 
             const service = this.deviceName + '_flash_emontx6';
@@ -240,6 +241,7 @@ const FirmwareUpdateMixin = {
             this._switchingBootloader = true;
             this.flashingFirmware = true;
             this.flashStatus = 'started';
+            this.flashMessage = '';
             this.flashProgress = 0;
 
             const service = this.deviceName + '_flash_emontx6';
@@ -269,6 +271,7 @@ const FirmwareUpdateMixin = {
             }
 
             this.flashStatus = data.status;
+            this.flashMessage = data.message || '';
             this.flashProgress = parseInt(data.progress || 0);
 
             if (data.status === 'complete') {
