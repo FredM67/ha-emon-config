@@ -58,7 +58,7 @@ Vue 3 rules for this code base:
 - `connection.js` — WebSocket to HA, event subscription, device online/offline detection
 - `data-parser.js` — parses raw serial lines (`l` config dump, `v` version, live CSV data, `k+`/`k?` acks)
 - `config-commands.js` — sends configuration commands to the device via `esphome.<device>_send_command`. **Every command goes through one queue** (`sendCommand`, also reached through `writeToStream`): both firmwares have a single command buffer and merge a command that arrives before the previous one is handled (#27). Give a command the answer it should wait for (`expect`: text, RegExp, function or `'list-end'`); never sequence commands with `setTimeout`, and never call `transmit` directly
-- `firmware-update.js` — fetches GitHub releases, manages the OTA flash flow (calls `emontx_updater.flash_firmware` HA service)
+- `firmware-update.js` — fetches GitHub releases, manages the OTA flash flow (calls the `esphome.<device>_flash_emontx6` service)
 - `yaml-generator.js` — generates ESPHome YAML from current device state
 - `channel-names.js` — loads/saves channel names via the custom WebSocket commands
 
@@ -92,11 +92,11 @@ Frontend (Vue) → HA WebSocket → ESPHome service → emontx_ha_bridge → UAR
 emonPi/Tx → UART → emontx_ha_bridge → esphome.emontx_raw event → Frontend
 ```
 
-The `emontx_ha_bridge` ESPHome component (external, from the `emontx-ha-bridge` branch of `FredM67/esphome_fork`) bridges serial data to HA events and registers the `send_command` service. It requires `homeassistant_services: true` and `custom_services: true` in the ESPHome `api:` config.
+The `emontx_ha_bridge` ESPHome component (external, from the `emontx-ha-bridge` branch of `FredM67/esphome`) bridges serial data to HA events and registers the `send_command` service. It requires `homeassistant_services: true` and `custom_services: true` in the ESPHome `api:` config.
 
 ### OTA firmware flash
 
-`firmware-tab.js` / `mixins/firmware-update.js` call the `emontx_updater.flash_firmware` HA service (provided by the `emontx_updater` ESPHome component). The bootloader field on `device` can be:
+`firmware-tab.js` / `mixins/firmware-update.js` call the `esphome.<device>_flash_emontx6` service (registered by the `emontx_updater` ESPHome component). The bootloader field on `device` can be:
 - `'uart'` — confirmed, flash allowed
 - `''` (empty) — unknown (old firmware), flash allowed with a grey notice
 - anything else — non-UART bootloader, flash blocked with amber warning
