@@ -21,6 +21,10 @@
 #     emontx_uart_id: my_uart
 #
 # ESP32 only: the firmware update needs one.
+#
+# The package gives whoever can use the API of the device a serial line to the emonTx and
+# the means to flash it. Keep the API encrypted (`api: encryption:`), as ESPHome sets it up
+# by default.
 
 substitutions:
   # ID of the UART the emonTx is connected to
@@ -66,11 +70,23 @@ update:
 
 api:
   actions:
-    # Lets the panel flash the firmware at a given address, a release or a build of your own
+    # Lets the panel flash the firmware at a given address, a release or a build of your own.
+    # With a SHA256 (64 hexadecimal characters), the download is checked against it before
+    # anything is sent to the emonTx; leave it empty to flash without that check.
     - action: flash_emontx
       variables:
         url: string
+        firmware_sha256: string
       then:
-        - emontx.flash_firmware:
-            id: emontx_firmware
-            url: !lambda return url;
+        - if:
+            condition:
+              lambda: return firmware_sha256.empty();
+            then:
+              - emontx.flash_firmware:
+                  id: emontx_firmware
+                  url: !lambda return url;
+            else:
+              - emontx.flash_firmware:
+                  id: emontx_firmware
+                  url: !lambda return url;
+                  sha256: !lambda return firmware_sha256;
