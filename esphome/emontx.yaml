@@ -1,0 +1,92 @@
+# ESPHome package for the emonPi/Tx Configuration panel (ha-emon-config).
+#
+# It gives Home Assistant the serial port of the emonTx and a firmware update,
+# with standard ESPHome components only. Add it to the configuration of the emonWifi:
+#
+#   packages:
+#     emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@main
+#
+# Your configuration keeps the UART of the emonTx, with both pins, and your sensors:
+#
+#   uart:
+#     id: emontx_uart
+#     rx_pin: GPIO20
+#     tx_pin: GPIO21
+#     baud_rate: 115200
+#     rx_buffer_size: 2048
+#
+# If your UART has another ID, say so:
+#
+#   substitutions:
+#     emontx_uart_id: my_uart
+#
+# ESP32 only: the firmware update needs one.
+#
+# The package gives whoever can use the API of the device a serial line to the emonTx and
+# the means to flash it. Keep the API encrypted (`api: encryption:`), as ESPHome sets it up
+# by default.
+
+substitutions:
+  # ID of the UART the emonTx is connected to
+  emontx_uart_id: emontx_uart
+
+# TEMPORARY: `shared_uart` is not in ESPHome yet. This block goes once it is released.
+external_components:
+  - source:
+      type: git
+      url: https://github.com/FredM67/esphome
+      ref: emontx-shared-uart
+    components: [emontx]
+    refresh: 1d
+
+# TEMPORARY, until esphome/esphome#25206 is released: keeps the UART receiving while a
+# downloaded firmware is written to the flash of the ESP32.
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_UART_ISR_IN_IRAM: y
+
+emontx:
+  id: emontx_hub
+  uart_id: ${emontx_uart_id}
+  # The serial port the panel uses; the sensors keep updating while it is open
+  shared_uart: emontx_port
+
+serial_proxy:
+  - uart_id: emontx_port
+    # The panel finds the emonTx by this name
+    name: emontx
+    port_type: TTL
+
+# The update platform downloads the firmware from GitHub
+http_request:
+  buffer_size_tx: 2048
+
+update:
+  - platform: emontx
+    id: emontx_firmware
+    emontx_id: emontx_hub
+    name: emonTx firmware
+
+api:
+  actions:
+    # Lets the panel flash the firmware at a given address, a release or a build of your own.
+    # With a SHA256 (64 hexadecimal characters), the download is checked against it before
+    # anything is sent to the emonTx; leave it empty to flash without that check.
+    - action: flash_emontx
+      variables:
+        url: string
+        firmware_sha256: string
+      then:
+        - if:
+            condition:
+              lambda: return firmware_sha256.empty();
+            then:
+              - emontx.flash_firmware:
+                  id: emontx_firmware
+                  url: !lambda return url;
+            else:
+              - emontx.flash_firmware:
+                  id: emontx_firmware
+                  url: !lambda return url;
+                  sha256: !lambda return firmware_sha256;
