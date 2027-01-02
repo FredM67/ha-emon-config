@@ -441,6 +441,42 @@ async def test_flash_calls_the_package_action(js):
     assert r["pending"] == [30000]
 
 
+async def test_flash_calls_the_action_over_the_websocket(js):
+    r = flash(js, """
+        vm.hass = null;
+        vm.ws = makeWs();
+        vm.flashFirmware();
+        vm.handleWsMessage({ id: 1, type: 'result', success: false,
+                             error: { code: 'not_found', message: 'Service not found' } });
+        await settle();
+        R.sent = vm.ws.sent; R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["sent"] == [
+        {
+            "id": 1,
+            "type": "call_service",
+            "domain": "esphome",
+            "service": "emonwifi_flash_emontx",
+            "service_data": {"url": BIN, "firmware_sha256": ""},
+        }
+    ]
+    assert logged(r, "Could not start the flash: Service not found") == ["error"]
+
+
+async def test_bootloader_switch_calls_the_action_over_the_websocket(js):
+    # Not gated on the hass object, unlike the Flash button
+    r = flash(js, """
+        vm.hass = null;
+        vm.ws = makeWs();
+        vm.switchToUsbBootloader();
+        R.sent = vm.ws.sent;
+    """)
+    [message] = r["sent"]
+    assert message["type"] == "call_service"
+    assert (message["domain"], message["service"]) == ("esphome", "emonwifi_flash_emontx")
+    assert message["service_data"]["url"].endswith("/change-bootloader-usb.bin")
+
+
 async def test_flash_progress_from_update_state(js):
     r = flash(js, """
         vm.flashFirmware();
@@ -650,6 +686,7 @@ async def test_late_end_of_the_previous_flash_is_ignored(js):
     assert r["next"] == [True, "flashing", 5, ""]
 
 
+@pytest.mark.parametrize("path", ["hass", "websocket"])
 @pytest.mark.parametrize(
     "error",
     [
@@ -658,10 +695,19 @@ async def test_late_end_of_the_previous_flash_is_ignored(js):
         {"error": {"code": 3, "message": "Service not found"}},
     ],
 )
-async def test_rejected_action_call_is_a_failure(js, error):
+async def test_rejected_action_call_is_a_failure(js, path, error):
     r = flash(js, f"""
-        hass.callError = {json.dumps(error)};
-        vm.flashFirmware();
+        var error = {json.dumps(error)};
+        if ('{path}' === 'hass') {{
+            hass.callError = error;
+            vm.flashFirmware();
+        }} else {{
+            vm.hass = null;
+            vm.ws = makeWs();
+            vm.flashFirmware();
+            vm.handleWsMessage({{ id: 1, type: 'result', success: false,
+                                 error: error.error || error }});
+        }}
         await settle();
         R.state = state();
         R.pending = pending();

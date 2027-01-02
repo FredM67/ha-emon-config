@@ -65,6 +65,7 @@ FIRMWARE_SETTINGS_SCHEMA = vol.Schema(
     extra=vol.REMOVE_EXTRA,
 )
 
+
 def _command(value: str) -> str:
     """Refuse, before the port is opened, a command that cannot be sent."""
     if not is_valid_command(value):

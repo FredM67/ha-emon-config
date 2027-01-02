@@ -273,6 +273,14 @@ const FirmwareUpdateMixin = {
             };
             if (this.hass && this.hass.callService) {
                 Promise.resolve(this.hass.callService('esphome', service, data)).catch(failed);
+            } else if (this.ws) {
+                // Reached by the bootloader switch when the panel has no hass object
+                this.callBackend({
+                    type: 'call_service',
+                    domain: 'esphome',
+                    service: service,
+                    service_data: data
+                }).catch(failed);
             }
         },
 
