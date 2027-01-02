@@ -3,7 +3,7 @@
   "name": "emonPi/Tx Configuration",
   "codeowners": ["@FredM67"],
   "config_flow": true,
-  "dependencies": ["esphome", "http"],
+  "dependencies": ["esphome", "http", "usb"],
   "documentation": "https://github.com/FredM67/ha-emon-config",
   "integration_type": "service",
   "iot_class": "local_push",

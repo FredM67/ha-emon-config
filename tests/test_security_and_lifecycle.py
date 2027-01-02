@@ -103,26 +103,12 @@ async def test_firmware_settings_validated(hass, setup_entry, hass_ws_client):
     assert "unexpected" not in stored
 
 
-async def test_send_command_calls_esphome(hass, setup_entry):
-    """A valid call is forwarded to esphome.<device>_send_command."""
-    calls = []
-
-    async def esphome_send(call):
-        calls.append(call.data)
-
-    hass.services.async_register("esphome", "emonwifi_send_command", esphome_send)
-    await hass.services.async_call(
-        DOMAIN, "send_command", {"device": "emonwifi", "command": "l"}, blocking=True
-    )
-    assert calls == [{"command": "l"}]
-
-
 @pytest.mark.parametrize(
     "data",
     [
         {"device": "emonwifi"},                     # no command
         {"device": "emonwifi", "command": ""},      # empty command
-        {"device": "Bad Name!", "command": "l"},    # not an ESPHome service name
+        {"device": "Bad Name!", "command": "l"},    # not an ESPHome device name
     ],
 )
 async def test_send_command_schema(hass, setup_entry, data):

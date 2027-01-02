@@ -22,9 +22,10 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture(autouse=True)
 def mock_esphome_dependency(hass: HomeAssistant):
-    """Mock the ESPHome integration dependency."""
-    # Mark esphome as already set up to avoid loading its complex dependencies
+    """Mock the ESPHome and USB integration dependencies."""
+    # Mark them as already set up to avoid loading their complex dependencies
     hass.config.components.add("esphome")
+    hass.config.components.add("usb")
     yield
 
 

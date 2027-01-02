@@ -3,11 +3,10 @@ import pytest
 from unittest.mock import patch, AsyncMock
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.setup import async_setup_component
 
-from custom_components.emontx_config.const import DOMAIN, ISSUE_V2_MIGRATION, MIGRATION_URL
+from custom_components.emontx_config.const import DOMAIN
 
 
 @pytest.fixture
@@ -76,25 +75,3 @@ async def test_service_registration(hass: HomeAssistant, mock_panel_registration
 
     # Check service is registered
     assert hass.services.has_service(DOMAIN, "send_command")
-
-
-async def test_v2_migration_issue(hass: HomeAssistant, mock_panel_registration):
-    """The repair issue about version 2.0 exists while the entry is loaded."""
-    assert await async_setup_component(hass, DOMAIN, {})
-    await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    await hass.async_block_till_done()
-
-    registry = ir.async_get(hass)
-    issue = registry.async_get_issue(DOMAIN, ISSUE_V2_MIGRATION)
-    assert issue is not None
-    assert issue.severity is ir.IssueSeverity.WARNING
-    assert issue.is_fixable is False
-    assert issue.translation_key == ISSUE_V2_MIGRATION
-    assert issue.learn_more_url == MIGRATION_URL
-
-    with patch("homeassistant.components.frontend.async_remove_panel"):
-        entry = hass.config_entries.async_entries(DOMAIN)[0]
-        await hass.config_entries.async_unload(entry.entry_id)
-        await hass.async_block_till_done()
-
-    assert registry.async_get_issue(DOMAIN, ISSUE_V2_MIGRATION) is None
