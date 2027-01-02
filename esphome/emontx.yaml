@@ -31,6 +31,8 @@ substitutions:
   emontx_uart_id: emontx_uart
 
 # TEMPORARY: `shared_uart` is not in ESPHome yet. This block goes once it is released.
+# Until then the package needs the development version of ESPHome (2027.1.0-dev or later):
+# the component uses a function added by esphome/esphome#25206.
 external_components:
   - source:
       type: git
@@ -38,13 +40,6 @@ external_components:
       ref: emontx-shared-uart
     components: [emontx]
     refresh: 1d
-
-# TEMPORARY, until esphome/esphome#25206 is released: keeps the UART receiving while a
-# downloaded firmware is written to the flash of the ESP32.
-esp32:
-  framework:
-    sdkconfig_options:
-      CONFIG_UART_ISR_IN_IRAM: y
 
 emontx:
   id: emontx_hub
