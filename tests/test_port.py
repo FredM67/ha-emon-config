@@ -129,11 +129,11 @@ async def test_lost_port_reports_disconnected(hass):
     fake.drop()
     await hass.async_block_till_done()
 
-    assert seen[-1] == status(False, "connection closed")
+    assert seen[-1] == status(False, "lost")
     assert session.connected is False
     assert fake.closed is True
     late, _ = await subscribed(hass, session, "b")
-    assert late == [status(False, "connection closed")]
+    assert late == [status(False, "lost")]
     assert fake.open_count == 1
     await session.async_close()
 
@@ -143,7 +143,7 @@ async def test_open_failure_reports_reason(hass):
     fake.fail_open = OSError("device unavailable")
     seen, _ = await subscribed(hass, session)
 
-    assert seen == [status(False), status(False, "device unavailable")]
+    assert seen == [status(False), status(False, "unavailable")]
     assert session.connected is False
     await session.async_close()
 
@@ -415,4 +415,166 @@ async def test_idle_close_while_opening(hass, freezer):
     seen, _ = await subscribed(hass, session)
     assert fake.open_count == 2
     assert seen == [status(False), status(True)]
+    await session.async_close()
+
+
+async def test_lost_port_is_reported_and_reopened(hass, freezer):
+    fake, session = make(hass)
+    seen, _ = await subscribed(hass, session)
+    seen.clear()
+
+    fake.drop()
+    await hass.async_block_till_done()
+    assert seen == [status(False, "lost")]
+    with pytest.raises(PortError) as err:
+        await session.async_send("a", "l")
+    assert err.value.code == "not_open"
+
+    await pass_time(hass, freezer, 4)
+    assert fake.open_count == 1
+    await pass_time(hass, freezer, 2)
+    assert fake.open_count == 2
+    assert seen[-1] == status(True)
+
+    fake.feed(b"back\r\n")
+    await hass.async_block_till_done()
+    assert lines(seen) == ["back"]
+    await session.async_send("a", "l")
+    assert fake.written == [b"l\n"]
+    await session.async_close()
+
+
+async def test_half_a_line_does_not_survive_a_loss(hass, freezer):
+    fake, session = make(hass)
+    seen, _ = await subscribed(hass, session)
+
+    fake.feed(b"half")
+    await hass.async_block_till_done()
+    fake.drop()
+    await hass.async_block_till_done()
+    await pass_time(hass, freezer, 6)
+    fake.feed(b"whole\r\n")
+    await hass.async_block_till_done()
+
+    assert lines(seen) == ["whole"]
+    await session.async_close()
+
+
+async def test_failed_open_is_retried(hass, freezer, caplog):
+    fake, session = make(hass)
+    fake.fail_open = OSError("busy")
+    seen, _ = await subscribed(hass, session)
+    assert seen == [status(False), status(False, "unavailable")]
+
+    await pass_time(hass, freezer, 6)
+    assert fake.open_count == 2
+    await pass_time(hass, freezer, 6)
+    assert fake.open_count == 3
+    # Neither told nor warned again while nothing changes
+    assert len(seen) == 2
+    warnings = [
+        record
+        for record in caplog.records
+        if record.name.endswith(".port") and record.levelname == "WARNING"
+    ]
+    assert len(warnings) == 1
+
+    fake.fail_open = None
+    await pass_time(hass, freezer, 6)
+    assert fake.open_count == 4
+    assert seen[-1] == status(True)
+    await session.async_close()
+
+
+async def test_no_reopen_without_subscriber(hass, freezer):
+    fake, session = make(hass)
+    _, unsubscribe = await subscribed(hass, session)
+
+    unsubscribe()
+    fake.drop()
+    await hass.async_block_till_done()
+    for _ in range(4):
+        await pass_time(hass, freezer, 5)
+
+    assert fake.open_count == 1
+
+
+async def test_retry_stops_when_the_last_subscriber_leaves(hass, freezer):
+    fake, session = make(hass)
+    fake.fail_open = OSError("busy")
+    _, unsubscribe = await subscribed(hass, session)
+
+    unsubscribe()
+    for _ in range(4):
+        await pass_time(hass, freezer, 6)
+    assert fake.open_count == 1
+
+    # The next subscriber does not wait for a retry
+    fake.fail_open = None
+    seen, _ = await subscribed(hass, session)
+    assert fake.open_count == 2
+    assert seen[-1] == status(True)
+    await session.async_close()
+
+
+async def test_resubscribe_while_waiting_to_reopen(hass, freezer):
+    fake, session = make(hass)
+    _, unsubscribe = await subscribed(hass, session)
+    unsubscribe()
+    fake.drop()
+    await hass.async_block_till_done()
+
+    await pass_time(hass, freezer, 2)
+    seen, _ = await subscribed(hass, session)
+    await pass_time(hass, freezer, 4)
+
+    assert fake.open_count == 2
+    assert seen == [status(False, "lost"), status(True)]
+    await pass_time(hass, freezer, 20)
+    assert fake.open_count == 2
+    await session.async_close()
+
+
+async def test_close_while_waiting_to_reopen(hass, freezer):
+    fake, session = make(hass)
+    seen, _ = await subscribed(hass, session)
+    fake.drop()
+    await hass.async_block_till_done()
+
+    await session.async_close()
+    told = len(seen)
+    await pass_time(hass, freezer, 20)
+
+    assert fake.open_count == 1
+    assert len(seen) == told
+
+
+async def test_read_error_counts_as_loss(hass, freezer, caplog):
+    fake, session = make(hass)
+    seen, _ = await subscribed(hass, session)
+
+    fake.fail_read(OSError("cable gone"))
+    await hass.async_block_till_done()
+    assert seen[-1] == status(False, "lost")
+    assert fake.closed is True
+    assert f"Lost {URL}: cable gone" in caplog.text
+
+    await pass_time(hass, freezer, 6)
+    assert fake.open_count == 2
+    assert seen[-1] == status(True)
+    await session.async_close()
+
+
+async def test_wait_connected_times_out(hass, freezer):
+    fake, session = make(hass)
+    fake.fail_open = OSError("busy")
+    await subscribed(hass, session)
+    waiting = asyncio.create_task(session.async_wait_connected(10))
+    await asyncio.sleep(0)
+
+    await pass_time(hass, freezer, 11)
+
+    with pytest.raises(PortError) as err:
+        await waiting
+    assert err.value.code == "not_open"
     await session.async_close()

@@ -52,3 +52,7 @@ class FakePort:
     def drop(self) -> None:
         """Lose the port: end of stream."""
         self._reader.feed_eof()
+
+    def fail_read(self, err: Exception) -> None:
+        """Lose the port: the next read raises."""
+        self._reader.set_exception(err)

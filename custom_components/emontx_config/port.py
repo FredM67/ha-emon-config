@@ -1,7 +1,8 @@
 """The connection to a device's serial port, shared between the panels.
 
 The port is open only while someone is subscribed. Every subscriber gets the
-lines the device sends and the status of the port.
+lines the device sends and the status of the port. A port that cannot be opened
+or gets lost, as when the ESP restarts, is tried again.
 """
 from __future__ import annotations
 
@@ -164,23 +165,39 @@ class PortSession:
             await asyncio.wait([task])
 
     async def _async_run(self) -> None:
+        """Open the port again and again, as long as someone is subscribed."""
+        while True:
+            await self._async_run_once()
+            await asyncio.sleep(REOPEN_INTERVAL)
+            if not self._listeners:
+                return
+
+    async def _async_run_once(self) -> None:
         """Open the port and pass its lines on until it is lost."""
         try:
             reader, self._writer = await self._open_port(self._url)
         except Exception as err:
-            _LOGGER.warning("Could not open %s: %s", self._url, _describe(err))
-            self._async_set_status(False, _describe(err))
+            # The retries fail alike, so only the first one is worth a warning
+            _LOGGER.log(
+                logging.DEBUG if self._reason == "unavailable" else logging.WARNING,
+                "Could not open %s: %s",
+                self._url,
+                _describe(err),
+            )
+            self._async_set_status(False, "unavailable")
             return
 
         self._async_set_status(True)
-        reason = "connection closed"
+        # The end of the stream is a loss as much as an error is: the ESPHome
+        # transport ends it when the device disconnects on purpose, to restart
+        cause = "connection closed"
         try:
             await self._async_read(reader)
         except Exception as err:
-            reason = _describe(err)
-        _LOGGER.warning("Lost %s: %s", self._url, reason)
+            cause = _describe(err)
+        _LOGGER.warning("Lost %s: %s", self._url, cause)
         self._async_close_writer()
-        self._async_set_status(False, reason)
+        self._async_set_status(False, "lost")
 
     async def _async_read(self, reader: asyncio.StreamReader) -> None:
         """Split the stream into lines until it ends."""
