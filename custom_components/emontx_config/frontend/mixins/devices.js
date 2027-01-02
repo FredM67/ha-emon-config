@@ -36,8 +36,9 @@ const DevicesMixin = {
     methods: {
         async discoverDevices() {
             this.stopPolling();
-            if (!this.hass) {
-                this._pollTimer = setTimeout(() => this.discoverDevices(), 500);
+            if (!this.hass && !this.wsConnected) {
+                // Not connected yet. On the WebSocket path auth_ok starts the discovery
+                if (!this.ws) this._pollTimer = setTimeout(() => this.discoverDevices(), 500);
                 return;
             }
 
@@ -45,7 +46,7 @@ const DevicesMixin = {
             const request = this._listRequest;
             let devices;
             try {
-                ({ devices } = await this.hass.callWS({ type: 'emontx_config/list_devices' }));
+                ({ devices } = await this.callBackend({ type: 'emontx_config/list_devices' }));
             } catch (e) {
                 console.error('Error discovering devices:', e);
                 if (request === this._listRequest && !this._portSubscription) {
@@ -61,6 +62,7 @@ const DevicesMixin = {
             const changed = this.selectDefaultDevice();
 
             if (this.deviceNotice) {
+                this.closeModals();
                 this.unsubscribePort();
                 this.emontxConnected = false;
                 this.emontxStatus = 'Disconnected';
@@ -76,6 +78,20 @@ const DevicesMixin = {
                     });
                 }
             }
+        },
+
+        // A dialog opened while the device could be used must not send to it now.
+        // The two with a running operation stay open in the background (panel.html
+        // hides them under a notice)
+        closeModals() {
+            this.cancelLock();
+            this.cancelReboot();
+            this.cancelZero();
+            this.cancelRfPower();
+            this.cancelIndividualZero();
+            this.cancelSetAccumulator();
+            this.closeBulkModal();
+            this.closeAutoCalibration();
         },
 
         // With no device stored in the browser: the first ready one, which is then
@@ -119,7 +135,7 @@ const DevicesMixin = {
                 this.flashMessage = '';
             }
             this.updateChannelNamesForDevice();
-            this.log(`Switched to device: ${this.selectedDevice}`, 'info');
+            if (this.selectedDevice) this.log(`Switched to device: ${this.selectedDevice}`, 'info');
         },
 
         pollLater(fn) {

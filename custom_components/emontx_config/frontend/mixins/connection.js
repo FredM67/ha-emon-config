@@ -60,6 +60,7 @@ const ConnectionMixin = {
                 // The subscription ended with the socket; auth_ok makes a new one
                 this.unsubscribePort();
                 this.emontxConnected = false;
+                this.rejectPendingRequests();
                 setTimeout(() => this.connectWebSocket(), 5000);
             };
         },
@@ -73,6 +74,7 @@ const ConnectionMixin = {
                     this.log('Authenticated with Home Assistant', 'info');
                     this.wsConnected = true;
                     this.subscribePort();
+                    this.discoverDevices();
                     break;
                 case 'auth_invalid':
                     this.log('Authentication failed', 'error');
@@ -89,7 +91,32 @@ const ConnectionMixin = {
             }
         },
 
+        // A request with an answer, over whichever connection there is
+        callBackend(message) {
+            if (this.hass) return this.hass.callWS(message);
+            const id = this.wsMessageId++;
+            return new Promise((resolve, reject) => {
+                if (!this._requests) this._requests = new Map();
+                this._requests.set(id, { resolve, reject });
+                this.ws.send(JSON.stringify({ id, ...message }));
+            });
+        },
+
+        // The socket closed: no answer will come
+        rejectPendingRequests() {
+            if (!this._requests) return;
+            this._requests.forEach(request => request.reject({ message: 'Connection lost' }));
+            this._requests.clear();
+        },
+
         handleWsResult(msg) {
+            const request = this._requests && this._requests.get(msg.id);
+            if (request) {
+                this._requests.delete(msg.id);
+                if (msg.success) request.resolve(msg.result);
+                else request.reject(msg.error);
+                return;
+            }
             const isCommand = !!this._commandIds && this._commandIds.delete(msg.id);
             if (msg.success) return;
             if (isCommand) {

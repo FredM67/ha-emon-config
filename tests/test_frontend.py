@@ -611,7 +611,7 @@ async def test_websocket_subscription_is_matched_by_id(js):
         vm.subscribePort();
         line(1, '9.9.9');
         R.versionAfter = vm.device.firmware_version;
-        vm.handleWsMessage({ id: 3, type: 'result', success: false,
+        vm.handleWsMessage({ id: 4, type: 'result', success: false,
                              error: { code: 'not_found', message: 'not ready' } });
         R.sent = vm.ws.sent; R.logs = vm.logs; R.types = vm.logTypes;
     """)
@@ -619,8 +619,10 @@ async def test_websocket_subscription_is_matched_by_id(js):
     assert r["versionAfter"] == "1.2.1"
     assert r["sent"] == [
         {"id": 1, "type": "emontx_config/subscribe_port", "device": "emonwifi"},
-        {"id": 2, "type": "unsubscribe_events", "subscription": 1},
-        {"id": 3, "type": "emontx_config/subscribe_port", "device": "emontx4"},
+        {"id": 2, "type": "emontx_config/list_devices"},
+        {"id": 3, "type": "unsubscribe_events", "subscription": 1},
+        {"id": 4, "type": "emontx_config/subscribe_port", "device": "emontx4"},
+        {"id": 5, "type": "emontx_config/list_devices"},
     ]
     assert logged(r, "not ready") == ["error"]
 
@@ -958,3 +960,126 @@ async def test_dropdown_names_the_state(js):
         {"name": "b", "label": "b (off-line)"},
         {"name": "c", "label": "c"},
     ]
+
+
+# The raw WebSocket fallback: no hass object, results matched by message id
+WS_SETUP = DEVICES_SETUP + """
+    vm.hass = null;
+    var ws = makeWs();
+    var answer = async function (id, list) {
+        vm.handleWsMessage({ id: id, type: 'result', success: true, result: { devices: list } });
+        await settle();
+    };
+    var sent = function () {
+        return ws.sent.map(function (m) { return [m.id, m.type.replace('emontx_config/', '')]; });
+    };
+"""
+
+
+async def test_websocket_path_finds_a_device_without_stored_one(js):
+    r = js(WS_SETUP + f"""
+        vm.selectedDevice = '';
+        vm.ws = ws;
+        await vm.discoverDevices();  // not authenticated yet: auth_ok starts it
+        R.before = [sent(), polls()];
+        vm.handleWsMessage({{ type: 'auth_ok' }});
+        await answer(1, [dev('emonwifi', 'old_config')]);
+        R.old = [vm.selectedDevice, vm.deviceNotice, polls()];
+        await fire();
+        await answer(2, [dev('emonwifi', 'ready')]);
+        R.sent = sent(); R.ready = [vm.deviceNotice, localStorage.getItem('{KEY}'), polls()];
+    """)
+    assert r["before"] == [[], []]
+    assert r["old"] == ["emonwifi", "old_config", [5000]]
+    assert r["sent"] == [[1, "list_devices"], [2, "list_devices"], [3, "subscribe_port"]]
+    assert r["ready"] == [None, "emonwifi", []]
+
+
+async def test_websocket_path_recovers_from_a_refused_subscription(js):
+    r = js(WS_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        vm.ws = ws;
+        vm.handleWsMessage({{ type: 'auth_ok' }});
+        vm.handleWsMessage({{ id: 1, type: 'result', success: false,
+                              error: {{ code: 'not_found', message: 'not ready' }} }});
+        await settle();
+        await answer(3, [dev('emonwifi', 'offline')]);
+        R.offline = [vm.deviceNotice, polls()];
+        await answer(2, [dev('emonwifi', 'ready')]);  // overtaken by request 3
+        R.stale = vm.deviceNotice;
+        await fire();
+        await answer(4, [dev('emonwifi', 'ready')]);
+        R.sent = sent(); R.ready = [vm.deviceNotice, polls()];
+    """)
+    assert r["offline"] == ["offline", [5000]]
+    assert r["stale"] == "offline"
+    assert r["sent"] == [
+        [1, "subscribe_port"],
+        [2, "list_devices"],
+        [3, "list_devices"],
+        [4, "list_devices"],
+        [5, "subscribe_port"],
+    ]
+    assert r["ready"] == [None, []]
+
+
+async def test_closed_websocket_rejects_the_pending_device_list(js):
+    r = js(WS_SETUP + """
+        vm.selectedDevice = '';
+        globalThis.WebSocket = function () { return ws; };
+        globalThis.window = { location: { protocol: 'http:', host: 'ha' } };
+        vm.connectWebSocket();
+        delete globalThis.WebSocket;
+        delete globalThis.window;
+        vm.handleWsMessage({ type: 'auth_ok' });
+        var rejected = false;
+        vm.callBackend({ type: 'emontx_config/list_devices' })
+            .catch(function () { rejected = true; });
+        ws.onclose();
+        await settle();
+        R.rejected = rejected;
+        R.pending = vm._requests.size;
+        // The retry finds no connection and leaves it to auth_ok
+        var count = ws.sent.length;
+        await vm.discoverDevices();
+        R.quiet = [ws.sent.length === count, vm.deviceNotice];
+    """)
+    assert r["rejected"] is True
+    assert r["pending"] == 0
+    assert r["quiet"] == [True, None]
+
+
+async def test_notice_closes_the_dialogs_that_send_commands(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        var flags = ['showLockConfirm', 'showRebootConfirm', 'showZeroConfirm',
+                     'showRfPowerWarning', 'showIndividualZeroModal', 'showSetAccumulatorModal',
+                     'showBulkCtModal', 'showAutoCalibration'];
+        var open = function () {{ flags.forEach(function (f) {{ vm[f] = true; }}); }};
+        var still = function () {{ return flags.filter(function (f) {{ return vm[f]; }}); }};
+        open();
+        hass.devices = [dev('emonwifi', 'ready')];
+        await vm.discoverDevices();
+        R.ready = still().length;
+        hass.devices = [dev('emonwifi', 'offline')];
+        await vm.discoverDevices();
+        R.offline = still();
+        R.sent = vm.sent;
+    """)
+    assert r["ready"] == 8
+    assert r["offline"] == []
+    assert r["sent"] == []
+
+
+async def test_no_switch_to_no_device_is_logged(js):
+    r = js(DEVICES_SETUP + """
+        vm.selectedDevice = '';
+        hass.devices = [dev('emonwifi', 'offline')];
+        await vm.discoverDevices();
+        hass.devices = [];
+        await vm.discoverDevices();
+        R.state = [vm.selectedDevice, vm.deviceNotice];
+        R.logs = vm.logs.filter(function (l) { return l.indexOf('Switched') === 0; });
+    """)
+    assert r["state"] == ["", "none"]
+    assert r["logs"] == ["Switched to device: emonwifi"]

@@ -54,7 +54,7 @@
                     {{ t.config.updateAvailable }}
                 </a>
                 <span style="margin-left: 12px;" v-if="device.voltage">{{ t.config.voltageLabel }}: <strong>{{ device.voltage }}</strong></span>
-                <span v-if="deviceLocked !== null"
+                <span v-if="deviceLocked !== null && !deviceNotice"
                       :class="['lock-chip', deviceLocked ? 'locked' : 'unlocked']"
                       @click="toggleLock"
                       :title="deviceLocked ? t.lock.chipLockedTooltip : t.lock.chipUnlockedTooltip">
@@ -263,7 +263,7 @@
         ></yaml-modal>
 
         <bulk-ct-modal
-            :show="showBulkCtModal"
+            :show="showBulkCtModal && !deviceNotice"
             :t="t"
             :ichannels="device.ichannels"
             :cts-available="ctsAvailable"
@@ -274,7 +274,7 @@
         ></bulk-ct-modal>
 
         <auto-calibration-modal
-            :show="showAutoCalibration"
+            :show="showAutoCalibration && !deviceNotice"
             :t="t"
             :device="device"
             :channel-names="channelNames"
