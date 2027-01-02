@@ -1,3 +1,10 @@
+## What's new in v1.10.1
+
+### The notice about version 2.0 names the two components more visibly
+
+- In the panel and in Settings > System > Repairs, `emontx_ha_bridge` and `emontx_updater` now stand out from the rest of the text
+- Nothing else changes: version 2.0 will need a new ESPHome configuration, see [Moving to version 2.0](https://github.com/FredM67/ha-emon-config/blob/main/MIGRATION.md)
+
 ## What's new in v1.10.0
 
 ### Important: version 2.0 will need a new ESPHome configuration
@@ -9,7 +16,7 @@
 ### New: a notice about it, in the panel and in Home Assistant
 
 - The panel shows the notice under its title, on every tab
-- Home Assistant shows it in Settings > Repairs, so it is seen without opening the panel. It can be ignored there
+- Home Assistant shows it in Settings > System > Repairs, so it is seen without opening the panel. It can be ignored there
 - Nothing else changes in this version
 
 ## What's new in v1.9.1

@@ -96,7 +96,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _async_register_panel(hass, entry)
 
     # Version 2.0 drops the emontx_ha_bridge and emontx_updater components: tell the
-    # user in Settings > Repairs too, where it is seen without opening the panel
+    # user in Settings > System > Repairs too, where it is seen without opening the panel
     ir.async_create_issue(
         hass,
         DOMAIN,
