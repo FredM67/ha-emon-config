@@ -232,6 +232,11 @@
         "confirm": "Sí, Reiniciar",
         "cancel": "Cancelar"
     },
+    "migration": {
+        "title": "La versión 2.0 necesitará una nueva configuración de ESPHome.",
+        "message": "A partir de la versión 2.0, este panel deja de funcionar con los componentes de ESPHome emontx_ha_bridge y emontx_updater. El dispositivo ESPHome conectado a su emonPi/Tx deberá flashearse de nuevo con una nueva configuración antes de actualizar el panel. No hay nada que hacer hoy: esta versión sigue funcionando.",
+        "link": "Leer los pasos de migración"
+    },
     "lock": {
         "locked": "Bloqueado",
         "unlocked": "Desbloqueado",

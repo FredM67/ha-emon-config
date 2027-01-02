@@ -384,6 +384,15 @@ input[type="number"].no-spinner {
 .alert-warning { background: #fff3e0; color: #e65100; }
 .alert-danger { background: #ffebee; color: #c62828; }
 
+/* Notice of the 2.0 migration: under the header, on every tab */
+.migration-banner {
+    border: 2px solid #e65100;
+    border-left-width: 8px;
+    line-height: 1.5;
+}
+.migration-banner strong { display: block; font-size: 16px; margin-bottom: 4px; }
+.migration-banner a { color: inherit; font-weight: bold; text-decoration: underline; margin-left: 6px; white-space: nowrap; }
+
 .button-group {
     display: flex;
     gap: 10px;

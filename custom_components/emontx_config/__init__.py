@@ -13,13 +13,13 @@ from homeassistant.components import frontend, websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 import voluptuous as vol
 
-from .const import DOMAIN, EVENT_EMONTX_RAW
+from .const import DOMAIN, EVENT_EMONTX_RAW, ISSUE_V2_MIGRATION, MIGRATION_URL
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -95,6 +95,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Register the frontend panel
     await _async_register_panel(hass, entry)
 
+    # Version 2.0 drops the emontx_ha_bridge and emontx_updater components: tell the
+    # user in Settings > Repairs too, where it is seen without opening the panel
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_V2_MIGRATION,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_V2_MIGRATION,
+        learn_more_url=MIGRATION_URL,
+    )
+
     # Set up event listener for emonTx data
     @callback
     def handle_emontx_data(event):
@@ -136,6 +148,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     # Remove the frontend panel
     frontend.async_remove_panel(hass, "emontx-config")
+
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_V2_MIGRATION)
 
     # Remove stored data for this entry
     hass.data[DOMAIN].pop(entry.entry_id, None)

@@ -13,6 +13,9 @@
 [![Last Commit](https://img.shields.io/github/last-commit/FredM67/ha-emon-config)](https://github.com/FredM67/ha-emon-config/commits)
 [![Open Issues](https://img.shields.io/github/issues/FredM67/ha-emon-config)](https://github.com/FredM67/ha-emon-config/issues)
 
+> [!WARNING]
+> **Version 2.0 will need a new ESPHome configuration on your device.** It will no longer work with the `emontx_ha_bridge` and `emontx_updater` components described below. Nothing to do today: versions 1.x keep working. Read [Moving to version 2.0](MIGRATION.md) before you update to 2.0.
+
 A Home Assistant integration that provides a web-based configuration interface for OpenEnergyMonitor emonPi/Tx devices connected via an ESP32 serial bridge running ESPHome.
 
 ## Features

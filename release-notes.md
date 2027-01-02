@@ -1,3 +1,17 @@
+## What's new in v1.10.0
+
+### Important: version 2.0 will need a new ESPHome configuration
+
+- Version 2.0 of the panel will no longer work with the `emontx_ha_bridge` and `emontx_updater` ESPHome components. Before you update to 2.0, the ESPHome device connected to your emonPi/Tx will have to be reflashed with a new configuration, which uses standard ESPHome only
+- **Nothing to do today.** This version works as v1.9.1 does, and 2.0 is not released yet
+- The steps, and how to stay on 1.x, are in [Moving to version 2.0](https://github.com/FredM67/ha-emon-config/blob/main/MIGRATION.md)
+
+### New: a notice about it, in the panel and in Home Assistant
+
+- The panel shows the notice under its title, on every tab
+- Home Assistant shows it in Settings > Repairs, so it is seen without opening the panel. It can be ignored there
+- Nothing else changes in this version
+
 ## What's new in v1.9.1
 
 ### Fix: the result of a firmware flash stays visible

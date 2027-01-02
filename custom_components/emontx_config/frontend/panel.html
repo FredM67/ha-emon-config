@@ -34,6 +34,8 @@
             <span style="position: absolute; right: 15px; top: 50%; transform: translateY(-50%); font-size: 12px; opacity: 0.8;">v{{ integrationVersion }}</span>
         </div>
 
+        <migration-banner :t="t"></migration-banner>
+
         <div class="status-bar">
             <div class="status-item">
                 <div :class="['status-dot', wsConnected ? 'connected' : 'disconnected']"></div>
@@ -293,6 +295,7 @@
             'components/modals.js',
             'components/temp-sensors-section.js',
             'components/lock-banner.js',
+            'components/migration-banner.js',
             'components/config-tab.js',
             'components/terminal-tab.js',
             'components/live-data-tab.js',
@@ -311,7 +314,7 @@
         const app = Vue.createApp({
             mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data() { return {
-                integrationVersion: '1.9.1',
+                integrationVersion: '1.10.0',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,
