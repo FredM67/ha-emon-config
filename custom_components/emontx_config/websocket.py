@@ -1,15 +1,24 @@
 """The WebSocket commands that connect a panel to a device's serial port."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import DOMAIN
-from .devices import as_dict, async_list_devices
+from .devices import Device, as_dict, async_list_devices
 from .port import PortError, PortSession
 
 # hass.data key of the panels' subscriptions:
@@ -27,16 +36,58 @@ def async_register(hass: HomeAssistant) -> None:
 
 async def async_ready_session(hass: HomeAssistant, name: str) -> PortSession | None:
     """Return the port session of a device, None if the device is not ready."""
+    ready = await _async_ready_device(hass, name)
+    return ready[1] if ready else None
+
+
+async def _async_ready_device(
+    hass: HomeAssistant, name: str
+) -> tuple[Device, PortSession] | None:
+    """Return a ready device and its port session, None if it is not ready."""
     if not (entries := hass.config_entries.async_entries(DOMAIN)):
         return None
     devices = await async_list_devices(hass, entries[0])
-    url = next((device.url for device in devices if device.name == name), None)
+    device = next((device for device in devices if device.name == name), None)
     # Looked up after the scan: the integration may have been unloaded meanwhile,
     # and a session of a closed manager would never be closed
     manager = hass.data[DOMAIN].get("ports")
-    if url is None or manager is None:
+    if device is None or device.url is None or manager is None:
         return None
-    return manager.async_session(url)
+    return device, manager.async_session(device.url)
+
+
+@callback
+def _async_relay_update_entity(
+    hass: HomeAssistant,
+    entity_id: str,
+    forward: Callable[[dict[str, Any]], None],
+) -> CALLBACK_TYPE:
+    """Send the state of the firmware update entity, now and whenever it changes."""
+    last: dict[str, Any] | None = None
+
+    @callback
+    def relay(state: State | None) -> None:
+        nonlocal last
+        if state is None:
+            return
+        percentage = state.attributes.get("update_percentage")
+        message = {
+            "type": "update",
+            "in_progress": bool(state.attributes.get("in_progress")),
+            "percentage": None if percentage is None else int(percentage),
+            "installed_version": state.attributes.get("installed_version"),
+        }
+        if message != last:
+            last = message
+            forward(message)
+
+    @callback
+    def changed(event: Event[EventStateChangedData]) -> None:
+        relay(event.data["new_state"])
+
+    unsubscribe = async_track_state_change_event(hass, entity_id, changed)
+    relay(hass.states.get(entity_id))
+    return unsubscribe
 
 
 @websocket_api.websocket_command({vol.Required("type"): "emontx_config/list_devices"})
@@ -69,10 +120,13 @@ async def websocket_subscribe_port(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Send the status and the lines of a device's port until unsubscribed."""
+    """Send the status and the lines of a device's port until unsubscribed.
+
+    With a firmware update entity, its state is sent too.
+    """
     panels = hass.data[DOMAIN].setdefault(_PANELS, {})
     key = (connection, msg["id"])
-    unsubscribe: CALLBACK_TYPE | None = None
+    unsubscribers: list[CALLBACK_TYPE] = []
     released = False
 
     @callback
@@ -80,20 +134,21 @@ async def websocket_subscribe_port(
         nonlocal released
         released = True
         panels.pop(key, None)
-        if unsubscribe is not None:
+        for unsubscribe in unsubscribers:
             unsubscribe()
 
     # Registered before the first await: a panel that leaves while the devices are
     # listed must not subscribe afterwards, as nothing would ever release the port
     connection.subscriptions[msg["id"]] = release
 
-    session = await async_ready_session(hass, msg["device"])
-    if session is None:
+    ready = await _async_ready_device(hass, msg["device"])
+    if ready is None:
         connection.subscriptions.pop(msg["id"], None)
         connection.send_error(
             msg["id"], "not_found", f"{msg['device']} has no serial port that is ready"
         )
         return
+    device, session = ready
 
     connection.send_result(msg["id"])
     if released:
@@ -103,7 +158,11 @@ async def websocket_subscribe_port(
     def forward(message: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], message))
 
-    unsubscribe = session.async_subscribe(connection, forward)
+    unsubscribers.append(session.async_subscribe(connection, forward))
+    if device.update_entity_id:
+        unsubscribers.append(
+            _async_relay_update_entity(hass, device.update_entity_id, forward)
+        )
     panels[key] = (msg["device"], session)
 
 

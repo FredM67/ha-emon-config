@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import (
 from homeassistant.components.usb.models import SerialDevice
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
@@ -148,6 +149,115 @@ async def test_subscribe_device_that_is_not_ready(
 
     assert result["error"]["code"] == "not_found"
     assert fake.open_count == 0
+
+
+def add_update_entity(hass: HomeAssistant, ports) -> str:
+    """Give the ready device the firmware update entity of the package."""
+    entry_id = ports[0].device.split("/")[-1].split("?")[0]
+    return (
+        er.async_get(hass)
+        .async_get_or_create(
+            "update",
+            "esphome",
+            "AA:BB:CC:DD:EE:FF/update/emonTx firmware",
+            config_entry=hass.config_entries.async_get_entry(entry_id),
+        )
+        .entity_id
+    )
+
+
+def set_update_state(
+    hass: HomeAssistant,
+    entity_id: str,
+    in_progress: bool,
+    percentage: float | None = None,
+    version: str = "v1.2.1",
+    **attributes,
+) -> None:
+    hass.states.async_set(
+        entity_id,
+        "on",
+        {
+            "in_progress": in_progress,
+            "update_percentage": percentage,
+            "installed_version": version,
+            **attributes,
+        },
+    )
+
+
+def update(in_progress: bool, percentage: int | None, version: str = "v1.2.1") -> dict:
+    return {
+        "type": "update",
+        "in_progress": in_progress,
+        "percentage": percentage,
+        "installed_version": version,
+    }
+
+
+async def next_event(client) -> dict:
+    return (await client.receive_json(timeout=5))["event"]
+
+
+async def test_subscription_relays_update_entity(
+    hass, hass_ws_client, entry, fake, ports
+):
+    entity_id = add_update_entity(hass, ports)
+    set_update_state(hass, entity_id, False)
+    client = await hass_ws_client(hass)
+    watchers = hass.bus.async_listeners().get("state_changed", 0)
+
+    result = await call(client, "subscribe_port", device="emontx")
+
+    assert result["success"]
+    events = [await next_event(client) for _ in range(3)]
+    # The state comes with the subscription, whether the port is open yet or not
+    assert events.count(update(False, None)) == 1
+    assert [e for e in events if e["type"] == "status"] == [status(False), status(True)]
+
+    set_update_state(hass, entity_id, True, 40.0)
+    assert await next_event(client) == update(True, 40)
+    # Another attribute changed, none of the three: nothing is sent
+    set_update_state(hass, entity_id, True, 40.0, title="emonTx")
+    set_update_state(hass, entity_id, False, version="v1.3.0")
+    assert await next_event(client) == update(False, None, "v1.3.0")
+    # The device is gone: the entity keeps none of the attributes
+    hass.states.async_set(entity_id, "unavailable")
+    assert await next_event(client) == {**update(False, None), "installed_version": None}
+
+    await client.send_json_auto_id(
+        {"type": "unsubscribe_events", "subscription": result["id"]}
+    )
+    assert (await client.receive_json())["success"]
+    assert hass.bus.async_listeners().get("state_changed", 0) == watchers
+    set_update_state(hass, entity_id, True, 10)
+    await hass.async_block_till_done()
+    # The next message is the answer to this request, not an update
+    assert (await call(client, "list_devices"))["type"] == "result"
+
+
+async def test_update_entity_without_state_sends_nothing_yet(
+    hass, hass_ws_client, entry, fake, ports
+):
+    entity_id = add_update_entity(hass, ports)
+    client = await hass_ws_client(hass)
+
+    await subscribe(client)
+    set_update_state(hass, entity_id, True)
+
+    assert await next_event(client) == update(True, None)
+
+
+async def test_no_update_messages_without_entity(hass, hass_ws_client, entry, fake):
+    hass.states.async_set("update.x", "on", {"in_progress": True})
+    client = await hass_ws_client(hass)
+
+    await subscribe(client)
+    hass.states.async_set("update.x", "on", {"in_progress": False})
+    await hass.async_block_till_done()
+    fake.feed(b"hello\r\n")
+
+    assert await next_event(client) == {"type": "line", "line": "hello"}
 
 
 async def test_send_command_needs_subscription(hass, hass_ws_client, entry, fake):
