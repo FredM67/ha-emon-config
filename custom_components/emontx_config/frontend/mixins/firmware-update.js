@@ -252,13 +252,24 @@ const FirmwareUpdateMixin = {
             this.flashStatus = 'started';
             this.flashMessage = '';
             this.flashProgress = 0;
-            this._flashStartTimer = setTimeout(() => this.giveNoFlashVerdict(), FLASH_START_MS);
+            // What the update entity still says about an earlier flash is not about this one
+            this._updateInProgress = false;
+            this._resultReceived = false;
+            const startTimer = setTimeout(() => this.giveNoFlashVerdict(), FLASH_START_MS);
+            this._flashStartTimer = startTimer;
 
             const service = this.deviceName + '_flash_emontx';
             // An empty SHA256: the download is flashed without that check
             const data = { url: url, firmware_sha256: '' };
             const failed = (err) => {
-                this.log('Could not start the flash: ' + ((err && err.message) || 'unknown error'), 'error');
+                // Too late to matter: the flash was seen to start, or it is not the latest one
+                if (this._flashStartTimer !== startTimer || this.flashStatus !== 'started') return;
+                const e = err?.error || err;
+                this.clearFlashTimers();
+                this.flashingFirmware = false;
+                this.flashStatus = 'failed';
+                this.flashMessage = e?.message || 'unknown error';
+                this.log('Could not start the flash: ' + this.flashMessage, 'error');
             };
             if (this.hass && this.hass.callService) {
                 Promise.resolve(this.hass.callService('esphome', service, data)).catch(failed);
@@ -275,6 +286,10 @@ const FirmwareUpdateMixin = {
         // The state of the update entity
         handleUpdateState(msg) {
             if (msg.in_progress) {
+                // Progress that comes after the result line must not erase the result
+                if (this._resultReceived) return;
+                // A flash not started here, as from the update card of Home Assistant
+                if (!this._updateInProgress && !this.flashingFirmware) this._switchingBootloader = false;
                 this.clearFlashTimers();
                 clearTimeout(this._reloadTimer);
                 this._updateInProgress = true;
@@ -282,7 +297,9 @@ const FirmwareUpdateMixin = {
                 this.flashStatus = 'flashing';
                 this.flashMessage = '';
                 this.flashProgress = msg.percentage || 0;
-            } else if (this._updateInProgress) {
+            } else {
+                this._resultReceived = false;
+                if (!this._updateInProgress) return;
                 this._updateInProgress = false;
                 if (this.flashingFirmware) {
                     this._flashResultTimer = setTimeout(() => this.giveNoFlashVerdict(), FLASH_RESULT_MS);
@@ -293,6 +310,8 @@ const FirmwareUpdateMixin = {
         // One of the two result lines, said by ESPHome on the port
         handleFlashResult(line) {
             this.clearFlashTimers();
+            // Until the update entity says the flash has ended
+            this._resultReceived = !!this._updateInProgress;
             this.flashingFirmware = false;
             if (line.startsWith(FLASH_FAILED_LINE)) {
                 this.flashStatus = 'failed';
@@ -340,6 +359,7 @@ const FirmwareUpdateMixin = {
             this.clearFlashTimers();
             clearTimeout(this._reloadTimer);
             this._updateInProgress = false;
+            this._resultReceived = false;
             this._switchingBootloader = false;
             this.flashingFirmware = false;
             this.flashStatus = null;

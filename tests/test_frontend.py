@@ -629,6 +629,117 @@ async def test_new_flash_cancels_the_pending_reload(js, again):
     assert r["pending"] == -1
 
 
+@pytest.mark.parametrize(
+    "result, status, reason, waiting",
+    [
+        (DONE, "complete", "", [5000]),
+        (FAILED + "Firmware download failed", "failed", "Firmware download failed", []),
+    ],
+)
+async def test_late_progress_keeps_the_result(js, result, status, reason, waiting):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        update(true, 90);
+        line('{result}');
+        update(true, 100);
+        update(false, null);
+        R.state = state();
+        R.pending = pending();
+        // The next flash is followed again
+        vm.flashFirmware();
+        update(true, 10);
+        R.next = state();
+    """)
+    assert r["state"] == [False, status, 90, reason]
+    assert r["pending"] == waiting
+    assert r["next"] == [True, "flashing", 10, ""]
+
+
+async def test_late_end_of_the_previous_flash_is_ignored(js):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        update(true, 90);
+        line('{FAILED}Firmware download failed');
+        vm.flashFirmware();
+        update(false, null);
+        R.state = state();
+        R.pending = pending();
+        update(true, 5);
+        R.next = state();
+    """)
+    assert r["state"][:2] == [True, "started"]
+    assert r["pending"] == [30000]
+    assert r["next"] == [True, "flashing", 5, ""]
+
+
+@pytest.mark.parametrize("path", ["hass", "websocket"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": "not_found", "message": "Service not found"},
+        # The library rejects with the whole result message on a lost connection
+        {"error": {"code": 3, "message": "Service not found"}},
+    ],
+)
+async def test_rejected_action_call_is_a_failure(js, path, error):
+    r = flash(js, f"""
+        var error = {json.dumps(error)};
+        if ('{path}' === 'hass') {{
+            hass.callError = error;
+            vm.flashFirmware();
+        }} else {{
+            vm.hass = null;
+            vm.ws = makeWs();
+            vm.flashFirmware();
+            vm.handleWsMessage({{ id: 1, type: 'result', success: false,
+                                 error: error.error || error }});
+        }}
+        await settle();
+        R.state = state();
+        R.pending = pending();
+        R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["state"] == [False, "failed", 0, "Service not found"]
+    assert r["pending"] == []
+    assert logged(r, "Could not start the flash: Service not found") == ["error"]
+
+
+@pytest.mark.parametrize(
+    "then, status",
+    [
+        ("update(true, 10);", "flashing"),
+        (f"line('{DONE}');", "complete"),
+        ("vm.hass.callError = null; vm.flashFirmware();", "started"),
+        ("vm.resetFlash();", None),
+    ],
+)
+async def test_late_rejection_changes_nothing(js, then, status):
+    # The connection was lost after the call had reached Home Assistant
+    r = flash(js, f"""
+        hass.callError = {{ code: 3, message: 'Connection lost' }};
+        vm.flashFirmware();
+        {then}
+        await settle();
+        R.status = vm.flashStatus;
+    """)
+    assert r["status"] == status
+
+
+@pytest.mark.parametrize("outcome", ["line", "silence"])
+async def test_flash_elsewhere_after_bootloader_switch_reloads(js, outcome):
+    r = flash(js, f"""
+        vm.switchToUsbBootloader();
+        update(true, 50);
+        line('{DONE}');
+        update(false, null);
+        update(true, 10);  // from the update card of Home Assistant
+        update(false, null);
+        if ('{outcome}' === 'line') line('{DONE}'); else fire(15000);
+        fire(5000);
+    """)
+    assert r["reloads"] == 1
+
+
 async def test_switching_device_forgets_the_flash(js):
     r = flash(js, """
         vm.flashFirmware();
@@ -662,9 +773,14 @@ async def test_leaving_the_page_stops_the_flash_timers(js):
         update(false, null);
         vm.leavePage();
         R.ended = pending();
+        vm.flashFirmware();
+        line('ESPHome: firmware update done');
+        vm.leavePage();
+        R.reload = pending();
     """)
     assert r["started"] == []
     assert r["ended"] == []
+    assert r["reload"] == []
 
 
 @pytest.mark.parametrize(

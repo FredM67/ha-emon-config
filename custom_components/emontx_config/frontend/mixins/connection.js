@@ -167,6 +167,7 @@ const ConnectionMixin = {
             if (this._unwatchHass) this._unwatchHass();
             this.stopPolling();
             this.clearFlashTimers();
+            clearTimeout(this._reloadTimer);
             this.unsubscribePort();
         },
 
