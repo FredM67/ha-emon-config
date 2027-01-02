@@ -3,27 +3,7 @@
     "step": {
       "user": {
         "title": "emonPi/Tx Configuration",
-        "description": "Configure the emonTx serial bridge integration. Select the ESPHome device that is connected to your emonTx.",
-        "data": {
-          "esphome_device": "ESPHome Device Name"
-        }
-      }
-    },
-    "error": {
-      "cannot_connect": "Failed to connect to the ESPHome device",
-      "unknown": "Unexpected error"
-    },
-    "abort": {
-      "already_configured": "emonPi/Tx Configuration is already set up"
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "emonPi/Tx Configuration Options",
-        "data": {
-          "esphome_device": "ESPHome Device Name"
-        }
+        "description": "The panel finds your emonPi/Tx by itself: there is nothing to set."
       }
     }
   }

@@ -28,7 +28,7 @@ Frontend files are served with `cache_headers=False`. The backend opens `panel.h
 
 Every finished change ships as a GitHub release, since HACS installs from releases. The full procedure is in `.claude/skills/release/SKILL.md`; in short:
 
-1. Bump the version in **three places together**: `manifest.json` → `"version"`, `frontend/panel.html` → `integrationVersion: '...'` (grep for it), and a new `## What's new in vX.Y.Z` section at the top of `release-notes.md` (user-facing; credit contributors as `Thanks to @login (#PR)`).
+1. Bump the version in **three places together** (plus the package reference, below): `manifest.json` → `"version"`, `frontend/panel.html` → `integrationVersion: '...'` (grep for it), and a new `## What's new in vX.Y.Z` section at the top of `release-notes.md` (user-facing; credit contributors as `Thanks to @login (#PR)`). Bump the package reference `@vX.Y.Z` with the version in `README.md`, `MIGRATION.md` and the headers of `esphome/emontx.yaml` and `esphome/emontx-legacy.yaml`.
 2. `main` is protected (signed commits, linear history, PRs only): commit on a topic branch with a conventional-commit subject ending in the version, e.g. `fix: ... (v1.8.6)`, open a PR, wait for CI, squash-merge it.
 3. Tag `vX.Y.Z` on the merged `main`, push the tag, and `gh release create` with the release-notes section as notes (`--prerelease` for `-beta.N`).
 
@@ -113,9 +113,10 @@ Nothing goes through Home Assistant events. Three lines on the port come from ES
 
 ### Known limits
 
+- Temporary: the result of a flash is not reported until a coming ESPHome change adds the `ESPHome: firmware update …` lines, so every flash ends with `flashUnknown`.
 - The Flash button is disabled on the raw WebSocket fallback (`flashServiceAvailable` needs `hass`).
 - A panel opened during a flash cannot show it: the port is silent, the hardware unknown, the tab hidden.
 - Any Home Assistant user, not only administrators, can call `esphome.<device>_flash_emontx`.
-- The service cannot answer a confirmation in a second call made more than 30 s later (the firmware times out), and in practice `z` then `y` needs both calls within 10 s unless a panel holds the port open: opening it again cancels the question. Only the caller of `z` can send the `y` inside the 30 s guard window.
+- The service cannot answer a confirmation in a second call made more than 30 s later (the firmware times out), and in practice `z` then `y` needs both calls within 10 s unless a panel holds the port open: opening it again cancels the question. Inside the 30 s guard window, the `y` can only come from the same panel connection or, for a `z` sent by the service, from any service call.
 
 The 1.x migration banner is gone; a device that still has the 1.x configuration gets the `old_config` notice.

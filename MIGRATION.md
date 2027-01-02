@@ -41,7 +41,7 @@ In the YAML of the ESPHome device connected to your emonPi/Tx, **remove**:
 - `emontx_updater:`
 - the `external_components` entry that fetches them (the `emontx-ha-bridge` branch)
 - `homeassistant_services: true` and `custom_services: true` under `api:`, unless something else in your configuration needs them
-- `http_request:`, unless something else in your configuration needs it: the package has its own
+- `http_request:`, unless something else in your configuration needs it: `emontx.yaml` has its own, and `emontx-legacy.yaml` needs none
 - `emontx:`, if it is empty. If yours has settings (`on_data`, `on_json`...), keep them, but without an `id:`
 
 Then **add** one of these, according to your board.
@@ -50,17 +50,17 @@ emonTx6 or emonPi3 (with firmware updates):
 
 ```yaml
 packages:
-  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0-beta.1
 ```
 
 emonTx4, emonTx5 or emonPi2:
 
 ```yaml
 packages:
-  emontx: github://FredM67/ha-emon-config/esphome/emontx-legacy.yaml@v2.0.0
+  emontx: github://FredM67/ha-emon-config/esphome/emontx-legacy.yaml@v2.0.0-beta.1
 ```
 
-During the beta, put the tag of the beta instead: `@v2.0.0-beta.1`.
+The part after `@` is the version of this integration the file is taken from.
 
 Your `uart:` (with both pins), your sensors and everything else stay as they are. The package expects the UART to have the ID `emontx_uart`; if yours has another one, add:
 

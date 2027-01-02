@@ -3,11 +3,12 @@
 # For the emonTx6 and emonPi3 (emon32 firmware). For the emonTx4, emonTx5 and emonPi2,
 # use emontx-legacy.yaml instead.
 #
-# It gives Home Assistant the serial port of the emonTx and a firmware update,
-# with standard ESPHome components only. Add it to the configuration of the emonWifi:
+# It gives Home Assistant the serial port of the emonTx and a firmware update, with
+# standard ESPHome components only once the ESPHome pull request is merged (until then,
+# see the temporary block below). Add it to the configuration of the emonWifi:
 #
 #   packages:
-#     emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
+#     emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0-beta.1
 #
 # Your configuration keeps the UART of the emonTx, with both pins, and your sensors:
 #

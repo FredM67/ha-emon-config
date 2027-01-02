@@ -4,7 +4,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/FredM67/ha-emon-config)](https://github.com/FredM67/ha-emon-config/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12+-blue)](https://www.home-assistant.io/)
 [![OpenEnergyMonitor](https://img.shields.io/badge/OpenEnergyMonitor-emonPi%2FTx-green)](https://openenergymonitor.org/)
-[![Maintenance](https://img.shields.io/maintenance/yes/2026)](https://github.com/FredM67/ha-emon-config)
+[![Maintenance](https://img.shields.io/maintenance/yes/2027)](https://github.com/FredM67/ha-emon-config)
 [![Sponsor](https://img.shields.io/badge/Sponsor-PayPal-blue?logo=paypal)](https://www.paypal.com/donate/?business=CHGDDS5VQUJFN&no_recurring=0&item_name=Support+emonPi%2FTx+Configuration+for+Home+Assistant&currency_code=EUR)
 
 [![Validate HACS](https://github.com/FredM67/ha-emon-config/actions/workflows/validate-hacs.yml/badge.svg)](https://github.com/FredM67/ha-emon-config/actions/workflows/validate-hacs.yml)
@@ -93,17 +93,17 @@ For an emonTx6 or emonPi3:
 
 ```yaml
 packages:
-  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0-beta.1
 ```
 
 For an emonTx4, emonTx5 or emonPi2:
 
 ```yaml
 packages:
-  emontx: github://FredM67/ha-emon-config/esphome/emontx-legacy.yaml@v2.0.0
+  emontx: github://FredM67/ha-emon-config/esphome/emontx-legacy.yaml@v2.0.0-beta.1
 ```
 
-The part after `@` is the version of this integration the file is taken from (for a beta, put its tag, e.g. `@v2.0.0-beta.1`). Your configuration keeps the `uart:` of the emonTx, with both pins, and your sensors.
+The part after `@` is the version of this integration the file is taken from: your configuration changes only when you edit it. Your configuration keeps the `uart:` of the emonTx, with both pins, and your sensors.
 
 > **Temporary**: the ESPHome feature the packages rely on is not released yet. Until it is merged, each package loads the `emontx` component from the `emontx-shared-uart` branch of [`FredM67/esphome`](https://github.com/FredM67/esphome/tree/emontx-shared-uart) (you have nothing to add for that), and needs the ESPHome development version.
 
@@ -178,7 +178,7 @@ uart:
 
 # The serial port for the panel, and the firmware update
 packages:
-  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0-beta.1
 ```
 
 #### API Encryption Key
@@ -209,7 +209,7 @@ uart:
   rx_buffer_size: 2048
 
 packages:
-  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0-beta.1
 ```
 
 If your UART has another ID, tell the package:
@@ -230,7 +230,6 @@ Sensors of the `emontx` platform work as before. The package declares the `emont
 1. Go to Settings > Devices & Services
 2. Click "Add Integration"
 3. Search for "emonPi/Tx Configuration"
-4. Click "Submit"
 
 There is no device to pick here: the panel finds the ESPHome devices that have the emonPi/Tx serial port by itself.
 
@@ -344,6 +343,7 @@ View and manage energy and pulse accumulators stored on the device:
 
 ## Known Limits
 
+- **The result of a flash is not reported yet** (temporary, until a coming ESPHome change). The Firmware tab ends every flash with "The flash has ended, but this ESPHome version does not report its result. Check the firmware version shown above, or the ESPHome log." This does not mean that the flash failed: once the emonPi/Tx has restarted, the panel reads its configuration again, and the firmware version shown tells whether the new one is installed (press **Reload Config** if it does not update). After a switch back to the USB bootloader, check the ESPHome log instead.
 - **Flashing needs the panel inside Home Assistant.** When the panel cannot use Home Assistant's own connection and falls back to a direct WebSocket, the Flash Firmware button is disabled.
 - **A flash already running is not shown** by a panel opened during it: the Firmware tab appears once the device has answered, which it does not do while it is being flashed.
 - **Any Home Assistant user can flash.** The action `esphome.<device>_flash_emontx` of the package is not restricted to administrators, and it takes any firmware address. The panel and the `emontx_config.send_command` service are for administrators only.
@@ -403,7 +403,7 @@ The device still runs the 1.x configuration. Follow [Moving to version 2.0](MIGR
 
 ### The Firmware Update tab is missing
 
-The tab is shown for an emonTx6 or emonPi3 whose device has the "emonTx firmware" update entity, once the device has answered. Check that you use `emontx.yaml` (not `emontx-legacy.yaml`), that the entity is not disabled, and that its name was not changed.
+The tab is shown for an emonTx6 or emonPi3 whose device has the "emonTx firmware" update entity, once the device has answered. Check that you use `emontx.yaml` (not `emontx-legacy.yaml`), that the entity is not disabled, and that its name was not changed. After enabling the update entity or changing the package, reload the panel page.
 
 ### "OTA flash service not available" warning
 
@@ -412,7 +412,7 @@ The `esphome.<device>_flash_emontx` action is not registered in Home Assistant. 
 ### OTA firmware flash fails or Flash button is missing
 
 - The **Flash Firmware** button is only enabled after a firmware check finds a `.bin` asset in the latest GitHub release
-- A failed flash shows its reason under the button
+- A failed flash shows its reason under the button (not yet: see [Known Limits](#known-limits))
 - OTA flashing requires the **UART SAM-BA bootloader** (not the default UF2 bootloader shipped on new devices)
 - If the yellow "One-time USB setup required" notice is shown, you need to switch the bootloader once via USB:
   1. Connect the device via USB
