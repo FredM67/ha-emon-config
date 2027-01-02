@@ -1,4 +1,7 @@
 """Test the port session that shares a serial port between panels."""
+import asyncio
+from unittest.mock import MagicMock, patch
+
 import pytest
 
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -6,6 +9,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from homeassistant.core import HomeAssistant
 
 from custom_components.emontx_config.port import (
+    MAX_LINE_BYTES,
     SERVICE_SUBSCRIBER,
     PortError,
     PortManager,
@@ -269,3 +273,146 @@ async def test_manager_keeps_one_session_per_url(hass):
 
     assert fake.closed is True
     assert manager.async_session(URL) is not session
+
+
+async def test_default_open_uses_the_device_baud_rate(hass):
+    # autospec: a call that the real function would reject fails here too
+    with patch(
+        "serialx.async_serial.create_serial_connection", autospec=True
+    ) as create:
+        create.return_value = (MagicMock(), MagicMock())
+        session = PortManager(hass).async_session(URL)
+        await subscribed(hass, session)
+
+        assert session.connected is True
+        assert create.call_args.kwargs == {"url": URL, "baudrate": 115200}
+        await session.async_close()
+
+
+@pytest.mark.parametrize("command", [" y", "y ", "  y  ", "yes"])
+async def test_confirmation_guard_ignores_spaces(hass, command):
+    fake, session = make(hass)
+    await subscribed(hass, session)
+    await session.async_send("a", "z")
+
+    with pytest.raises(PortError) as err:
+        await session.async_send("b", command)
+
+    assert err.value.code == "confirmation_refused"
+    assert fake.written == [b"z\n"]
+    await session.async_close()
+
+
+async def test_blank_command_does_not_change_the_last_sender(hass):
+    fake, session = make(hass)
+    await subscribed(hass, session)
+    await session.async_send("a", "z")
+
+    with pytest.raises(PortError) as err:
+        await session.async_send("b", " ")
+    assert err.value.code == "invalid_command"
+
+    with pytest.raises(PortError) as err:
+        await session.async_send("b", "y")
+    assert err.value.code == "confirmation_refused"
+    assert fake.written == [b"z\n"]
+    await session.async_close()
+
+
+async def test_failing_listener_is_isolated(hass, caplog):
+    fake, session = make(hass)
+
+    def broken(message):
+        raise RuntimeError("listener is broken")
+
+    session.async_subscribe("a", broken)
+    seen, _ = await subscribed(hass, session, "b")
+
+    fake.feed(b"one\r\ntwo\r\n")
+    await hass.async_block_till_done()
+
+    assert seen[0] == status(True)
+    assert lines(seen) == ["one", "two"]
+    assert session.connected is True
+    assert fake.closed is False
+    assert "listener is broken" in caplog.text
+    await session.async_close()
+
+
+@pytest.mark.parametrize("split", [False, True])
+async def test_line_of_maximum_length(hass, split):
+    fake, session = make(hass)
+    seen, _ = await subscribed(hass, session)
+    line = "x" * MAX_LINE_BYTES
+
+    fake.feed(line.encode() + b"\r" + (b"" if split else b"\n"))
+    await hass.async_block_till_done()
+    if split:
+        fake.feed(b"\n")
+        await hass.async_block_till_done()
+
+    assert lines(seen) == [line]
+    await session.async_close()
+
+
+async def test_exception_without_text_is_logged_by_name(hass, caplog):
+    fake, session = make(hass)
+    fake.fail_open = TimeoutError()
+    await subscribed(hass, session)
+
+    assert f"Could not open {URL}: TimeoutError" in caplog.text
+    await session.async_close()
+
+
+async def test_second_subscriber_while_opening(hass):
+    fake, session = make(hass)
+    fake.gate = asyncio.Event()
+    seen_a, _ = await subscribed(hass, session, "a")
+    seen_b, _ = await subscribed(hass, session, "b")
+
+    fake.gate.set()
+    await hass.async_block_till_done()
+
+    assert fake.open_count == 1
+    assert seen_a == [status(False), status(True)]
+    assert seen_b == [status(False), status(True)]
+    await session.async_close()
+
+
+@pytest.mark.parametrize("open_finishes", [False, True])
+async def test_close_while_opening(hass, open_finishes):
+    fake, session = make(hass)
+    fake.gate = asyncio.Event()
+    seen, _ = await subscribed(hass, session)
+
+    # The open may be done but not yet resumed when the close arrives
+    if open_finishes:
+        fake.gate.set()
+    await session.async_close()
+    fake.gate.set()
+    await hass.async_block_till_done()
+
+    assert fake.is_open is False
+    assert session.connected is False
+    assert seen == [status(False)]
+
+
+async def test_idle_close_while_opening(hass, freezer):
+    fake, session = make(hass)
+    fake.gate = asyncio.Event()
+    seen, unsubscribe = await subscribed(hass, session)
+
+    unsubscribe()
+    await pass_time(hass, freezer, 11)
+    fake.gate.set()
+    await hass.async_block_till_done()
+
+    assert fake.is_open is False
+    assert session.connected is False
+    assert seen == [status(False)]
+
+    # The next subscriber opens the port normally
+    seen, _ = await subscribed(hass, session)
+    assert fake.open_count == 2
+    assert seen == [status(False), status(True)]
+    await session.async_close()

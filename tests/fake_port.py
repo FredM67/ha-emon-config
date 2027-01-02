@@ -26,15 +26,24 @@ class FakePort:
         self.open_count = 0
         self.written: list[bytes] = []
         self.closed = False
+        # Set to an event to keep open() pending until the event is set
+        self.gate: asyncio.Event | None = None
         self._reader: asyncio.StreamReader | None = None
 
     async def open(self, url: str) -> tuple[asyncio.StreamReader, _FakeWriter]:
         self.open_count += 1
+        if self.gate is not None:
+            await self.gate.wait()
         if self.fail_open is not None:
             raise self.fail_open
         self.closed = False
         self._reader = asyncio.StreamReader()
         return self._reader, _FakeWriter(self)
+
+    @property
+    def is_open(self) -> bool:
+        """Whether a port that was opened has not been closed again."""
+        return self._reader is not None and not self.closed
 
     def feed(self, data: bytes) -> None:
         """Send bytes from the device."""

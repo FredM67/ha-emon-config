@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_call_later
 
 _LOGGER = logging.getLogger(__name__)
 
+BAUD_RATE = 115200  # of the emonPi/Tx; opening the port reconfigures the UART
 COMMAND_MAX_LENGTH = 63
 CLOSE_DELAY = 10.0
 REOPEN_INTERVAL = 5.0
@@ -44,7 +45,12 @@ class PortError(HomeAssistantError):
 async def _async_open_serial(
     url: str,
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    return await serialx.open_serial_connection(url=url)
+    return await serialx.open_serial_connection(url=url, baudrate=BAUD_RATE)
+
+
+def _describe(err: Exception) -> str:
+    """Return the text of an exception, or its class name if it has none."""
+    return str(err) or type(err).__name__
 
 
 class PortSession:
@@ -82,7 +88,7 @@ class PortSession:
         first = not self._listeners
         token = object()
         self._listeners[token] = listener
-        listener(self._status_message())
+        self._async_call(listener, self._status_message())
 
         if first and (self._task is None or self._task.done()):
             self._task = self._hass.async_create_background_task(
@@ -103,20 +109,26 @@ class PortSession:
 
     async def async_send(self, subscriber: object, command: str) -> None:
         """Write a command to the port, followed by LF."""
-        if not 0 < len(command) <= COMMAND_MAX_LENGTH or not all(
-            " " <= char <= "~" for char in command
+        # The device splits a command into words, so spaces around one do not
+        # matter to it, and it ignores a blank line
+        words = command.strip(" ")
+        if (
+            not words
+            or len(command) > COMMAND_MAX_LENGTH
+            or not all(" " <= char <= "~" for char in command)
         ):
             raise PortError(
                 "invalid_command",
-                f"A command is 1 to {COMMAND_MAX_LENGTH} printable ASCII characters",
+                f"A command is 1 to {COMMAND_MAX_LENGTH} printable ASCII characters,"
+                " not only spaces",
             )
         if self._writer is None:
             raise PortError("not_open", "The serial port is not open")
-        # "y" confirms the question the device asked last, which only the
+        # A "y" confirms the question the device asked last, which only the
         # sender of that command has seen coming
         now = self._hass.loop.time()
         if (
-            command == "y"
+            words.startswith("y")
             and subscriber != self._last_sender
             and now - self._last_sent <= CONFIRM_WINDOW
         ):
@@ -131,7 +143,8 @@ class PortSession:
             self._last_sent = now
             await self._writer.drain()
         except Exception as err:
-            raise PortError("not_open", f"Writing to the port failed: {err}") from err
+            message = f"Writing to the port failed: {_describe(err)}"
+            raise PortError("not_open", message) from err
 
     async def async_wait_connected(self, timeout: float) -> None:
         """Wait until the port is open."""
@@ -155,8 +168,8 @@ class PortSession:
         try:
             reader, self._writer = await self._open_port(self._url)
         except Exception as err:
-            _LOGGER.warning("Could not open %s: %s", self._url, err)
-            self._async_set_status(False, str(err))
+            _LOGGER.warning("Could not open %s: %s", self._url, _describe(err))
+            self._async_set_status(False, _describe(err))
             return
 
         self._async_set_status(True)
@@ -164,7 +177,7 @@ class PortSession:
         try:
             await self._async_read(reader)
         except Exception as err:
-            reason = str(err)
+            reason = _describe(err)
         _LOGGER.warning("Lost %s: %s", self._url, reason)
         self._async_close_writer()
         self._async_set_status(False, reason)
@@ -185,7 +198,8 @@ class PortSession:
                     self._async_publish(
                         {"type": "line", "line": raw.decode(errors="replace")}
                     )
-            if len(buffer) > MAX_LINE_BYTES:
+            # The CR of a line end whose LF is still to come does not count
+            if len(buffer.removesuffix(b"\r")) > MAX_LINE_BYTES:
                 overlong = True
             if overlong:
                 buffer = b""
@@ -193,7 +207,15 @@ class PortSession:
     @callback
     def _async_publish(self, message: dict[str, Any]) -> None:
         for listener in list(self._listeners.values()):
+            self._async_call(listener, message)
+
+    @callback
+    def _async_call(self, listener: Listener, message: dict[str, Any]) -> None:
+        """Give a listener a message; its failure is not the port's."""
+        try:
             listener(message)
+        except Exception:
+            _LOGGER.exception("A listener of %s failed", self._url)
 
     def _status_message(self) -> dict[str, Any]:
         return {"type": "status", "connected": self.connected, "reason": self._reason}
