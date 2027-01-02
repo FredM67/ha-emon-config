@@ -391,6 +391,7 @@ input[type="number"].no-spinner {
     line-height: 1.5;
 }
 .migration-banner strong { display: block; font-size: 16px; margin-bottom: 4px; }
+.migration-banner code { font-weight: bold; font-size: 1.05em; background: rgba(230, 81, 0, 0.15); padding: 1px 5px; border-radius: 3px; }
 .migration-banner a { color: inherit; font-weight: bold; text-decoration: underline; margin-left: 6px; white-space: nowrap; }
 
 .button-group {

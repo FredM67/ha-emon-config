@@ -1,3 +1,10 @@
+## What's new in v1.10.1
+
+### The notice about version 2.0 names the two components more visibly
+
+- In the panel and in Settings > Repairs, `emontx_ha_bridge` and `emontx_updater` now stand out from the rest of the text
+- Nothing else changes: version 2.0 will need a new ESPHome configuration, see [Moving to version 2.0](https://github.com/FredM67/ha-emon-config/blob/main/MIGRATION.md)
+
 ## What's new in v1.10.0
 
 ### Important: version 2.0 will need a new ESPHome configuration
