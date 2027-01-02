@@ -22,7 +22,7 @@ HARNESS = Path(__file__).resolve().parent / "frontend_harness.js"
 # started still running. Each test gets fresh results and timers, and builds
 # its own fake Vue instance with makeVm().
 _CTX = py_mini_racer.MiniRacer()
-for _name in ("connection.js", "data-parser.js", "config-commands.js", "yaml-generator.js", "firmware-update.js"):
+for _name in ("connection.js", "data-parser.js", "config-commands.js", "yaml-generator.js", "firmware-update.js", "devices.js"):
     _CTX.eval((MIXINS / _name).read_text(encoding="utf-8"))
 _CTX.eval(HARNESS.read_text(encoding="utf-8"))
 _CTX.eval("Promise.resolve().then(function () {}); 0")  # start any lazy V8 thread now
@@ -723,3 +723,238 @@ async def test_command_sent_while_the_connection_is_lost(js):
         R.logs = vm.logs; R.types = vm.logTypes;
     """)
     assert logged(r, "Connection lost") == ["error"]
+
+
+# A panel with a hass whose list_devices answers what the scenario sets
+DEVICES_SETUP = """
+    var vm = makeVm();
+    var hass = makeHass();
+    vm.hass = hass;
+    var dev = function (name, state) { return { name: name, state: state }; };
+    var lists = function () {
+        return hass.calls.filter(function (c) { return c.type === 'emontx_config/list_devices'; }).length;
+    };
+    var polls = function () { return delays.filter(function (ms, i) { return timers[i]; }); };
+    var fire = async function () {
+        var i = timers.length - 1;
+        while (i >= 0 && !timers[i]) i--;
+        var fn = timers[i]; timers[i] = null; fn();
+        await settle();
+    };
+"""
+
+KEY = "emontx_selected_device"
+
+
+async def test_stored_device_stays_selected_when_offline(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        hass.devices = [dev('emontx4', 'ready'), dev('emonwifi', 'offline')];
+        await vm.discoverDevices();
+        R.selected = vm.selectedDevice; R.stored = localStorage.getItem('{KEY}');
+        R.notice = vm.deviceNotice; R.subs = hass.subscriptions.length;
+
+        // Not even in the list: still selected
+        hass.devices = [dev('emontx4', 'ready')];
+        await vm.discoverDevices();
+        R.absent = [vm.selectedDevice, vm.deviceNotice, hass.subscriptions.length];
+    """)
+    assert r["selected"] == "emonwifi"
+    assert r["stored"] == "emonwifi"
+    assert r["notice"] == "offline"
+    assert r["subs"] == 0
+    assert r["absent"] == ["emonwifi", "none", 0]
+
+
+async def test_first_ready_device_is_selected_without_stored_one(js):
+    r = js(DEVICES_SETUP + f"""
+        vm.selectedDevice = '';
+        vm.subscribePort();  // as on connecting, before the list is known
+        R.before = [hass.subscriptions.length, vm.deviceNotice];
+        hass.devices = [dev('a_old', 'old_config'), dev('emontx4', 'ready'), dev('emonwifi', 'ready')];
+        await vm.discoverDevices();
+        R.selected = vm.selectedDevice; R.stored = localStorage.getItem('{KEY}');
+        R.notice = vm.deviceNotice;
+        R.subs = hass.subscriptions.map(function (s) {{ return s.message.device; }});
+        R.polls = polls();
+    """)
+    assert r["before"] == [0, None]
+    assert r["selected"] == "emontx4"
+    assert r["stored"] == "emontx4"
+    assert r["notice"] is None
+    assert r["subs"] == ["emontx4"]
+    assert r["polls"] == []
+
+
+async def test_without_stored_or_ready_device_the_first_one_is_explained(js):
+    """A 1.x user opening 2.0: the old configuration must be named."""
+    r = js(DEVICES_SETUP + f"""
+        vm.selectedDevice = '';
+        hass.devices = [dev('emonwifi', 'old_config')];
+        await vm.discoverDevices();
+        R.first = [vm.selectedDevice, vm.deviceNotice, localStorage.getItem('{KEY}'),
+                   hass.subscriptions.length];
+        hass.devices = [dev('emonwifi', 'ready')];
+        await fire();
+        R.then = [vm.selectedDevice, vm.deviceNotice, localStorage.getItem('{KEY}'),
+                  hass.subscriptions.length];
+    """)
+    assert r["first"] == ["emonwifi", "old_config", None, 0]
+    assert r["then"] == ["emonwifi", None, "emonwifi", 1]
+
+
+async def test_notice_kinds(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        R.unknown = vm.deviceNotice;
+        var kind = async function (list) {{
+            hass.devices = list;
+            await vm.discoverDevices();
+            return vm.deviceNotice;
+        }};
+        R.ready = await kind([dev('emonwifi', 'ready')]);
+        R.old = await kind([dev('emonwifi', 'old_config')]);
+        R.offline = await kind([dev('emonwifi', 'offline')]);
+        R.empty = await kind([]);
+        R.absent = await kind([dev('emontx4', 'ready')]);
+    """)
+    assert r == {
+        "unknown": None,
+        "ready": None,
+        "old": "old_config",
+        "offline": "offline",
+        "empty": "none",
+        "absent": "none",
+    }
+
+
+async def test_polling_until_the_device_is_ready(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        vm.subscribePort();
+        var first = hass.subscriptions[0];
+        first.accept();
+        vm.emontxConnected = true;
+        hass.devices = [dev('emonwifi', 'offline')];
+        await vm.discoverDevices();
+        await settle();
+        R.left = [first.unsubscribed, vm.emontxConnected];
+        R.polls = polls();
+        await fire();
+        R.still = [lists(), polls()];
+        hass.devices = [dev('emonwifi', 'ready')];
+        await fire();
+        R.ready = [vm.deviceNotice, hass.subscriptions.length, polls()];
+        await vm.discoverDevices();
+        R.again = hass.subscriptions.length;
+    """)
+    assert r["left"] == [True, False]
+    assert r["polls"] == [5000]
+    assert r["still"] == [2, [5000]]
+    assert r["ready"] == [None, 2, []]
+    assert r["again"] == 2
+
+
+async def test_refused_subscription_hands_over_to_the_notice(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        hass.devices = [dev('emonwifi', 'offline')];
+        vm.subscribePort();
+        hass.subscriptions[0].refuse({{ code: 'not_found', message: 'not ready' }});
+        await settle();
+        R.result = [lists(), vm.deviceNotice, polls()];
+    """)
+    assert r["result"] == [1, "offline", [5000]]
+
+
+async def test_refused_subscription_of_a_ready_device_is_retried_later(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        hass.devices = [dev('emonwifi', 'ready')];
+        vm.subscribePort();
+        hass.subscriptions[0].refuse({{ code: 'not_found', message: 'not ready' }});
+        await settle();
+        R.atOnce = [hass.subscriptions.length, polls()];
+        await fire();
+        R.later = [hass.subscriptions.length, polls()];
+    """)
+    assert r["atOnce"] == [1, [5000]]
+    assert r["later"] == [2, []]
+
+
+async def test_failed_device_list_is_asked_again(js):
+    r = js(DEVICES_SETUP + """
+        vm.selectedDevice = '';
+        hass.callError = { code: 'not_found', message: 'No config entry found' };
+        await vm.discoverDevices();
+        R.failed = [vm.deviceNotice, polls()];
+        hass.callError = null;
+        hass.devices = [dev('emonwifi', 'ready')];
+        await fire();
+        R.then = [vm.selectedDevice, hass.subscriptions.length, polls()];
+    """)
+    assert r["failed"] == [None, [5000]]
+    assert r["then"] == ["emonwifi", 1, []]
+
+
+async def test_choosing_a_device_in_the_dropdown(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        hass.devices = [dev('emontx4', 'offline'), dev('emonwifi', 'ready')];
+        await vm.discoverDevices();
+        vm.subscribePort();
+        var first = hass.subscriptions[0];
+        first.accept();
+        await settle();
+
+        vm.selectedDevice = 'emontx4';
+        vm.switchDevice();
+        await settle();
+        R.offline = [localStorage.getItem('{KEY}'), vm.deviceNotice, first.unsubscribed,
+                     hass.subscriptions.length, polls()];
+
+        vm.selectedDevice = 'emonwifi';
+        vm.switchDevice();
+        await settle();
+        R.back = [vm.deviceNotice, hass.subscriptions.length, polls()];
+    """)
+    assert r["offline"] == ["emontx4", "offline", True, 1, [5000]]
+    assert r["back"] == [None, 2, []]
+
+
+async def test_leaving_the_page_stops_polling(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        hass.devices = [dev('emonwifi', 'offline')];
+        await vm.discoverDevices();
+        vm.leavePage();
+        R.polls = polls();
+
+        // An answer still on its way changes nothing any more
+        hass.devices = [dev('emonwifi', 'ready')];
+        var pending = vm.discoverDevices();
+        vm.leavePage();
+        await pending;
+        R.after = [hass.subscriptions.length, polls()];
+    """)
+    assert r["polls"] == []
+    assert r["after"] == [0, []]
+
+
+async def test_dropdown_names_the_state(js):
+    r = js(DEVICES_SETUP + f"""
+        vm.t.deviceNotice = {{ states: {{ offline: 'off-line', old_config: 'old one' }} }};
+        localStorage.setItem('{KEY}', 'emonwifi');
+        vm.selectedDevice = 'emonwifi';
+        R.before = vm.deviceOptions;
+        hass.devices = [dev('a', 'old_config'), dev('b', 'offline'), dev('c', 'ready')];
+        await vm.discoverDevices();
+        R.options = vm.deviceOptions;
+    """)
+    assert r["before"] == [{"name": "emonwifi", "label": "emonwifi"}]
+    assert r["options"] == [
+        {"name": "emonwifi", "label": "emonwifi"},
+        {"name": "a", "label": "a (old one)"},
+        {"name": "b", "label": "b (off-line)"},
+        {"name": "c", "label": "c"},
+    ]

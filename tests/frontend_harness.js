@@ -12,13 +12,22 @@ function setTimeout(fn, ms) {
 function clearTimeout(id) { if (id) timers[id - 1] = null; }
 // Let queued commands and promise chains run (they need several microtask turns)
 async function settle() { for (var i = 0; i < 50; i++) { await Promise.resolve(); } }
+// The iframe's localStorage; each makeVm starts with an empty one
+var stored = {};
+var localStorage = {
+    getItem: function (k) { return k in stored ? stored[k] : null; },
+    setItem: function (k, v) { stored[k] = String(v); }
+};
 var console = { log: function () {}, error: function () {}, warn: function () {} };
 
 function makeVm() {
+    stored = {};
     var vm = {
         selectedDevice: 'emonwifi', deviceName: 'emonwifi', sent: [], logs: [], logTypes: [],
         emontxConnected: false, emontxStatus: 'Unknown', wsMessageId: 1,
         pendingResponse: null, pendingListEnd: null, pendingCalibration: null,
+        devices: [], devicesLoaded: false, flashingFirmware: false,
+        updateChannelNamesForDevice: function () {},
         upgradeRequired: false, configReceived: false, hasUnsavedChanges: false,
         deviceLocked: null, liveData: {},
         t: { liveData: { groups: { V: 'Voltage', T: 'Temp' } }, config: {} },
@@ -42,10 +51,13 @@ function makeVm() {
         checkFirmwareUpdate: function () {},
         syncOriginalTempSensors: function () {}
     };
-    [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin].forEach(function (mx) {
+    [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, DevicesMixin].forEach(function (mx) {
         Object.keys(mx.methods).forEach(function (k) {
             if (!(k in vm)) vm[k] = mx.methods[k].bind(vm);
         });
+    });
+    Object.keys(DevicesMixin.computed).forEach(function (k) {
+        Object.defineProperty(vm, k, { get: DevicesMixin.computed[k].bind(vm) });
     });
     return vm;
 }
@@ -57,7 +69,8 @@ function feed(vm, lines) {
 // Home Assistant's hass object, as far as the transport uses it. The test decides
 // when and how a subscription is answered.
 function makeHass() {
-    var hass = { subscriptions: [], calls: [], callError: null, listeners: {} };
+    // devices: what list_devices answers
+    var hass = { subscriptions: [], calls: [], callError: null, listeners: {}, devices: [] };
     hass.connection = {
         addEventListener: function (type, fn) {
             (hass.listeners[type] = hass.listeners[type] || []).push(fn);
@@ -83,7 +96,9 @@ function makeHass() {
     };
     hass.callWS = function (message) {
         hass.calls.push(message);
-        return hass.callError ? Promise.reject(hass.callError) : Promise.resolve(null);
+        if (hass.callError) return Promise.reject(hass.callError);
+        return Promise.resolve(message.type === 'emontx_config/list_devices'
+            ? { devices: hass.devices } : null);
     };
     return hass;
 }

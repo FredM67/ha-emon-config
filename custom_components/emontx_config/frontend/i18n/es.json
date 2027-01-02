@@ -232,10 +232,19 @@
         "confirm": "Sí, Reiniciar",
         "cancel": "Cancelar"
     },
-    "migration": {
-        "title": "La versión 2.0 necesitará una nueva configuración de ESPHome.",
-        "message": "A partir de la versión 2.0, este panel deja de funcionar con los componentes de ESPHome emontx_ha_bridge y emontx_updater. El dispositivo ESPHome conectado a su emonPi/Tx deberá flashearse de nuevo con una nueva configuración antes de actualizar el panel. No hay nada que hacer hoy: esta versión sigue funcionando.",
-        "link": "Leer los pasos de migración"
+    "deviceNotice": {
+        "oldConfigTitle": "Este dispositivo sigue usando la configuración 1.x.",
+        "oldConfigMessage": "La versión 2 del panel necesita la nueva configuración de ESPHome, con el puerto serie emontx. Hay que flashear de nuevo el dispositivo con ella antes de poder usar el panel.",
+        "oldConfigLink": "Leer los pasos de migración",
+        "offlineTitle": "El dispositivo no está conectado a Home Assistant.",
+        "offlineMessage": "El panel continúa solo en cuanto el dispositivo vuelva.",
+        "noneTitle": "No se ha encontrado ningún dispositivo con un puerto serie emontx.",
+        "noneMessage": "O el dispositivo ESPHome no está conectado a Home Assistant, o todavía no está configurado para el panel.",
+        "noneLink": "Leer las instrucciones de instalación",
+        "states": {
+            "offline": "sin conexión",
+            "old_config": "configuración antigua"
+        }
     },
     "lock": {
         "locked": "Bloqueado",

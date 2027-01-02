@@ -384,15 +384,11 @@ input[type="number"].no-spinner {
 .alert-warning { background: #fff3e0; color: #e65100; }
 .alert-danger { background: #ffebee; color: #c62828; }
 
-/* Notice of the 2.0 migration: under the header, on every tab */
-.migration-banner {
-    border: 2px solid #e65100;
-    border-left-width: 8px;
-    line-height: 1.5;
-}
-.migration-banner strong { display: block; font-size: 16px; margin-bottom: 4px; }
-.migration-banner code { font-weight: bold; font-size: 1.05em; background: rgba(230, 81, 0, 0.15); padding: 1px 5px; border-radius: 3px; }
-.migration-banner a { color: inherit; font-weight: bold; text-decoration: underline; margin-left: 6px; white-space: nowrap; }
+/* Shown in place of the tabs */
+.device-notice { line-height: 1.5; }
+.device-notice strong { display: block; font-size: 16px; }
+.device-notice p { margin: 4px 0; }
+.device-notice a { color: inherit; font-weight: bold; text-decoration: underline; }
 
 .button-group {
     display: flex;

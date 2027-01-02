@@ -138,6 +138,7 @@ const ConnectionMixin = {
         // The page is closing: leave everything held on Home Assistant's connection
         leavePage() {
             if (this._unwatchHass) this._unwatchHass();
+            this.stopPolling();
             this.unsubscribePort();
         },
 
@@ -146,6 +147,8 @@ const ConnectionMixin = {
             this.unsubscribePort();
             const device = this.selectedDevice;
             this.deviceName = device;
+            // No device yet, or one that cannot be used: discoverDevices subscribes later
+            if (!device || this.deviceNotice) return;
             const message = { type: 'emontx_config/subscribe_port', device: device };
             const subscription = { device: device };
 
@@ -199,6 +202,8 @@ const ConnectionMixin = {
             this.emontxConnected = false;
             this.emontxStatus = 'Disconnected';
             this.log((err && err.message) || `No serial port for ${device}`, 'error');
+            // Find out why: the notice and its polling take over
+            this.discoverDevices();
         },
 
         // A message of the port subscription

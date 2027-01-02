@@ -34,8 +34,6 @@
             <span style="position: absolute; right: 15px; top: 50%; transform: translateY(-50%); font-size: 12px; opacity: 0.8;">v{{ integrationVersion }}</span>
         </div>
 
-        <migration-banner :t="t"></migration-banner>
-
         <div class="status-bar">
             <div class="status-item">
                 <div :class="['status-dot', wsConnected ? 'connected' : 'disconnected']"></div>
@@ -66,11 +64,15 @@
             <div class="status-item" style="margin-left: auto;">
                 <label style="margin-right: 8px;">{{ t.deviceSelector }}:</label>
                 <select v-model="selectedDevice" @change="switchDevice" style="padding: 5px 10px; border: 1px solid #ddd; border-radius: 4px; background: white;">
-                    <option v-for="dev in availableDevices" :key="dev" :value="dev">{{ dev }}</option>
+                    <option v-for="dev in deviceOptions" :key="dev.name" :value="dev.name">{{ dev.label }}</option>
                 </select>
             </div>
         </div>
 
+        <device-notice v-if="deviceNotice" :t="t" :kind="deviceNotice"></device-notice>
+
+        <!-- Hidden, not removed: the terminal keeps its history -->
+        <div v-show="!deviceNotice">
         <div class="tabs">
             <div :class="['tab', activeTab === 'config' ? 'active' : '']" @click="activeTab = 'config'" :title="t.tooltips.tabConfig">{{ t.tabs.config }}</div>
             <div :class="['tab', activeTab === 'accumulators' ? 'active' : '']" @click="activeTab = 'accumulators'" :title="t.tooltips.tabAccumulators">{{ t.tabs.accumulators }}</div>
@@ -204,6 +206,7 @@
             @show-individual-zero="showIndividualZeroConfirm"
             @show-set-accumulator="showSetAccumulatorConfirm"
         ></accumulators-tab>
+        </div>
 
         <!-- Modals -->
         <individual-zero-modal
@@ -295,13 +298,14 @@
             'components/modals.js',
             'components/temp-sensors-section.js',
             'components/lock-banner.js',
-            'components/migration-banner.js',
+            'components/device-notice.js',
             'components/config-tab.js',
             'components/terminal-tab.js',
             'components/live-data-tab.js',
             'components/accumulators-tab.js',
             'components/firmware-tab.js',
             'mixins/connection.js',
+            'mixins/devices.js',
             'mixins/data-parser.js',
             'mixins/config-commands.js',
             'mixins/yaml-generator.js',
@@ -312,7 +316,7 @@
 
     <script>
         const app = Vue.createApp({
-            mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
+            mixins: [ConnectionMixin, DevicesMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data() { return {
                 integrationVersion: '1.10.1',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
@@ -326,9 +330,9 @@
                 liveData: {},
                 ctsAvailable: [200, 100, 50, 25, 20],
                 // Device selection
-                selectedDevice: localStorage.getItem('emontx_selected_device') || 'emontx6',
-                availableDevices: [],  // names offered by the dropdown
+                selectedDevice: localStorage.getItem('emontx_selected_device') || '',  // '' = nothing stored
                 devices: [],           // as returned by emontx_config/list_devices
+                devicesLoaded: false,
                 // Zero energy confirmation
                 showZeroConfirm: false,
                 // Reboot confirmation
@@ -622,55 +626,7 @@
                     }
                 },
 
-                // Device discovery and selection
-                async discoverDevices() {
-                    try {
-                        if (!this.hass) {
-                            setTimeout(() => this.discoverDevices(), 500);
-                            return;
-                        }
-
-                        const { devices } = await this.hass.callWS({ type: 'emontx_config/list_devices' });
-                        this.devices = devices;
-                        const ready = devices.filter(d => d.state === 'ready').map(d => d.name);
-
-                        if (ready.length > 0 && !devices.some(d => d.name === this.selectedDevice)) {
-                            // The stored/default device does not exist: switch to the first one
-                            // found, and connect to it (choosing it again in the dropdown fires
-                            // no @change, so the user could not do it themselves)
-                            this.selectedDevice = ready[0];
-                            this.switchDevice();
-                        }
-                        this.availableDevices = ready.includes(this.selectedDevice)
-                            ? ready : [this.selectedDevice, ...ready];
-                    } catch (e) {
-                        console.error('Error discovering devices:', e);
-                        this.availableDevices = [this.selectedDevice];
-                    }
-                },
-
-                switchDevice() {
-                    localStorage.setItem('emontx_selected_device', this.selectedDevice);
-                    this.deviceName = this.selectedDevice;
-                    this.configReceived = false;
-                    this.upgradeRequired = false;
-                    this.noResponse = false;
-                    this.originalDevice = null;
-                    this.emontxConnected = false;
-                    this.liveData = {};
-                    this.hasUnsavedChanges = false;
-                    this.deviceLocked = null;
-                    // The result of the last flash belongs to the previous device
-                    if (!this.flashingFirmware) {
-                        this.flashStatus = null;
-                        this.flashMessage = '';
-                    }
-                    this.updateChannelNamesForDevice();
-                    this.log(`Switched to device: ${this.selectedDevice}`, 'info');
-                    this.subscribePort();
-                },
-
-                // Methods from mixins are loaded via: ConnectionMixin, DataParserMixin,
+                // Methods from mixins are loaded via: ConnectionMixin, DevicesMixin, DataParserMixin,
                 // ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin
 
                 // Logging

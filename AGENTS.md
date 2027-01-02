@@ -56,13 +56,14 @@ Vue 3 rules for this code base:
 
 **Mixins** hold the shared logic:
 - `connection.js` — WebSocket to HA, event subscription, device online/offline detection
+- `devices.js` — the device list (`emontx_config/list_devices`), the selected device and its notice, polled while the device is not ready
 - `data-parser.js` — parses raw serial lines (`l` config dump, `v` version, live CSV data, `k+`/`k?` acks)
 - `config-commands.js` — sends configuration commands to the device via `esphome.<device>_send_command`. **Every command goes through one queue** (`sendCommand`, also reached through `writeToStream`): both firmwares have a single command buffer and merge a command that arrives before the previous one is handled (#27). Give a command the answer it should wait for (`expect`: text, RegExp, function or `'list-end'`); never sequence commands with `setTimeout`, and never call `transmit` directly
 - `firmware-update.js` — fetches GitHub releases, manages the OTA flash flow (calls the `esphome.<device>_flash_emontx6` service)
 - `yaml-generator.js` — generates ESPHome YAML from current device state
 - `channel-names.js` — loads/saves channel names via the custom WebSocket commands
 
-**Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`, plus `temp-sensors-section.js` (DS18B20 slot assignment, drag and drop) `lock-banner.js` (warning shown while the device is locked) and `migration-banner.js` (notice on every tab that version 2.0 needs a new ESPHome configuration; the backend raises the same notice as a repair issue, and both link to `MIGRATION.md`).
+**Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`, plus `temp-sensors-section.js` (DS18B20 slot assignment, drag and drop) `lock-banner.js` (warning shown while the device is locked) and `device-notice.js` (shown in place of the tabs while the selected device is not ready: old 1.x configuration, offline, or none found).
 
 **i18n**: `frontend/i18n/*.json` (en, fr, de, es, it) — UI strings. `translations/*.json` is for the HA config flow only. When adding a new i18n key, add it to **all five** language files; untranslated languages can copy the English string. `scripts/check_i18n.py` (also run in CI) fails when a file has missing or extra keys.
 
