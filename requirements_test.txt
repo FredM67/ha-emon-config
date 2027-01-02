@@ -4,3 +4,4 @@ pytest-homeassistant-custom-component>=0.13.0
 mini-racer>=0.12.0
 # 10.x removed habluetooth.util.recover_adapter, which the Home Assistant 2026.10 test fixtures still patch
 habluetooth<10
+serialx
