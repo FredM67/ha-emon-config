@@ -573,7 +573,7 @@
                 this.initHassConnection();
                 // The subscription is on Home Assistant's own connection, which outlives
                 // this iframe: leave it, or the serial port would stay open
-                window.addEventListener('pagehide', () => this.unsubscribePort());
+                window.addEventListener('pagehide', () => this.leavePage());
                 this.loadFirmwareSettings();
             },
             methods: {

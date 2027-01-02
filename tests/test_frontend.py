@@ -661,3 +661,65 @@ async def test_update_message_waits_for_its_handler(js):
         vm.handlePortMessage({ type: 'update', state: 'on' });
     """)
     assert r["update"] == {"type": "update", "state": "on"}
+
+
+async def test_refused_resubscription_after_a_reconnect(js):
+    """The browser reconnects before the ESP is back."""
+    r = js("""
+        var vm = makeVm();
+        var hass = makeHass();
+        vm.loadChannelNames = function () {};
+        globalThis.Vue = { markRaw: function (o) { return o; } };
+        globalThis.window = { parent: { document: {
+            querySelector: function () { return { hass: hass }; } } } };
+        vm.initHassConnection();
+        delete globalThis.Vue;
+        delete globalThis.window;
+
+        var first = hass.subscriptions[0];
+        R.options = first.options;
+        first.accept();
+        await settle();
+        first.callback({ type: 'status', connected: true, reason: null });
+
+        hass.connection.fire('disconnected');
+        R.afterDrop = [vm.emontxConnected, vm.emontxStatus, first.unsubscribed,
+                       timers.filter(Boolean).length];
+
+        hass.connection.fire('ready');
+        R.count = hass.subscriptions.length;
+        vm.emontxConnected = true;  // whatever was left over
+        vm.emontxStatus = 'Connected';
+        hass.subscriptions[1].refuse({ code: 'not_found', message: 'not ready' });
+        await settle();
+        R.refused = [vm.emontxConnected, vm.emontxStatus];
+        R.logs = vm.logs; R.types = vm.logTypes;
+
+        vm.leavePage();
+        R.listeners = (hass.listeners.ready || []).length + (hass.listeners.disconnected || []).length;
+        hass.connection.fire('ready');
+        R.countAfterLeaving = hass.subscriptions.length;
+    """)
+    assert r["options"] == {"resubscribe": False}
+    assert r["afterDrop"] == [False, "Disconnected", True, 0]
+    assert r["count"] == 2
+    assert r["refused"] == [False, "Disconnected"]
+    assert logged(r, "not ready") == ["error"]
+    assert r["listeners"] == 0
+    assert r["countAfterLeaving"] == 2
+
+
+async def test_command_sent_while_the_connection_is_lost(js):
+    """The library then rejects with the whole result message."""
+    r = js(f"""
+        var vm = makeVm();
+        vm.t.port = {PORT_TEXTS};
+        vm.hass = makeHass();
+        vm.hass.callError = {{ type: 'result', success: false,
+                               error: {{ code: 3, message: 'Connection lost' }} }};
+        vm.transmit = ConfigCommandsMixin.methods.transmit.bind(vm);
+        vm.transmit('l');
+        await settle();
+        R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert logged(r, "Connection lost") == ["error"]

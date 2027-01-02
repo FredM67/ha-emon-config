@@ -21,6 +21,7 @@ const ConnectionMixin = {
                         this.hass = Vue.markRaw(hassObj.hass);
                         this.log('Connected via parent hass object', 'info');
                         this.wsConnected = true;
+                        this.watchHassConnection();
                         this.subscribePort();
                         this.loadChannelNames();
                         return;
@@ -116,6 +117,30 @@ const ConnectionMixin = {
             }
         },
 
+        // The library's own resubscribing is off (see subscribePort): a refusal
+        // after a reconnect would not reach us. So subscribe again here.
+        watchHassConnection() {
+            const connection = this.hass.connection;
+            const disconnected = () => {
+                this.unsubscribePort();
+                this.emontxConnected = false;
+                this.emontxStatus = 'Disconnected';
+            };
+            const ready = () => this.subscribePort();
+            connection.addEventListener('disconnected', disconnected);
+            connection.addEventListener('ready', ready);
+            this._unwatchHass = () => {
+                connection.removeEventListener('disconnected', disconnected);
+                connection.removeEventListener('ready', ready);
+            };
+        },
+
+        // The page is closing: leave everything held on Home Assistant's connection
+        leavePage() {
+            if (this._unwatchHass) this._unwatchHass();
+            this.unsubscribePort();
+        },
+
         // Subscribe to the port of the selected device, leaving the previous one
         subscribePort() {
             this.unsubscribePort();
@@ -129,7 +154,7 @@ const ConnectionMixin = {
                 const subscribed = this.hass.connection.subscribeMessage((msg) => {
                     // A message may still arrive after leaving the subscription
                     if (this._portSubscription === subscription) this.handlePortMessage(msg);
-                }, message);
+                }, message, { resubscribe: false });
                 let unsubscribe = null;
                 let left = false;
                 subscribed.then((unsub) => {
@@ -172,6 +197,7 @@ const ConnectionMixin = {
             const device = this._portSubscription.device;
             this._portSubscription = null;
             this.emontxConnected = false;
+            this.emontxStatus = 'Disconnected';
             this.log((err && err.message) || `No serial port for ${device}`, 'error');
         },
 

@@ -80,9 +80,11 @@ const ConfigCommandsMixin = {
             }
         },
 
-        // The backend refused a command: err has a code and a message
+        // A command was refused: err has a code and a message. On a lost connection
+        // the library rejects with the whole result message, which holds them in error
         logSendError(err) {
-            this.log(this.t.port?.errors?.[err.code] || err.message || String(err.code), 'error');
+            const e = err?.error || err;
+            this.log(this.t.port?.errors?.[e.code] || e.message || String(e.code), 'error');
         },
 
         // Configuration methods

@@ -57,10 +57,20 @@ function feed(vm, lines) {
 // Home Assistant's hass object, as far as the transport uses it. The test decides
 // when and how a subscription is answered.
 function makeHass() {
-    var hass = { subscriptions: [], calls: [], callError: null };
+    var hass = { subscriptions: [], calls: [], callError: null, listeners: {} };
     hass.connection = {
-        subscribeMessage: function (callback, message) {
-            var sub = { callback: callback, message: message, unsubscribed: false };
+        addEventListener: function (type, fn) {
+            (hass.listeners[type] = hass.listeners[type] || []).push(fn);
+        },
+        removeEventListener: function (type, fn) {
+            hass.listeners[type] = (hass.listeners[type] || []).filter(function (f) { return f !== fn; });
+        },
+        // 'disconnected' and 'ready' (reconnected), as home-assistant-js-websocket fires them
+        fire: function (type) {
+            (hass.listeners[type] || []).forEach(function (fn) { fn(hass.connection); });
+        },
+        subscribeMessage: function (callback, message, options) {
+            var sub = { callback: callback, message: message, options: options, unsubscribed: false };
             var promise = new Promise(function (resolve, reject) {
                 sub.accept = function () {
                     resolve(function () { sub.unsubscribed = true; return Promise.resolve(); });
