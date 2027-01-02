@@ -62,7 +62,7 @@ Vue 3 rules for this code base:
 - `yaml-generator.js` — generates ESPHome YAML from current device state
 - `channel-names.js` — loads/saves channel names via the custom WebSocket commands
 
-**Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`, plus `temp-sensors-section.js` (DS18B20 slot assignment, drag and drop) and `lock-banner.js` (warning shown while the device is locked).
+**Components** are the tab UIs: `config-tab.js`, `live-data-tab.js`, `accumulators-tab.js`, `firmware-tab.js`, `terminal-tab.js`, `modals.js`, plus `temp-sensors-section.js` (DS18B20 slot assignment, drag and drop) `lock-banner.js` (warning shown while the device is locked) and `migration-banner.js` (notice on every tab that version 2.0 needs a new ESPHome configuration; the backend raises the same notice as a repair issue, and both link to `MIGRATION.md`).
 
 **i18n**: `frontend/i18n/*.json` (en, fr, de, es, it) — UI strings. `translations/*.json` is for the HA config flow only. When adding a new i18n key, add it to **all five** language files; untranslated languages can copy the English string. `scripts/check_i18n.py` (also run in CI) fails when a file has missing or extra keys.
 

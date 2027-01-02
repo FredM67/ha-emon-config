@@ -26,5 +26,11 @@
         }
       }
     }
+  },
+  "issues": {
+    "v2_migration": {
+      "title": "emonPi/Tx Configuration 2.0 richiederà una nuova configurazione ESPHome",
+      "description": "La versione 2.0 del pannello emonPi/Tx Configuration non funzionerà più con i componenti ESPHome `emontx_ha_bridge` ed `emontx_updater`.\n\nPrima di aggiornare il pannello alla 2.0, il dispositivo ESPHome collegato al tuo emonPi/Tx dovrà essere riflashato con una nuova configurazione. Altrimenti il pannello smetterà di funzionare con quel dispositivo.\n\nOggi non c'è nulla da fare: la versione installata continua a funzionare. I passaggi di migrazione si trovano al link qui sotto."
+    }
   }
 }

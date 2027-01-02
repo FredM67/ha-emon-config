@@ -253,6 +253,11 @@
         "confirm": "Yes, Reboot",
         "cancel": "Cancel"
     },
+    "migration": {
+        "title": "Version 2.0 will need a new ESPHome configuration.",
+        "message": "From version 2.0, this panel no longer works with the emontx_ha_bridge and emontx_updater ESPHome components. The ESPHome device connected to your emonPi/Tx must be reflashed with a new configuration before you update the panel. Nothing to do today: this version keeps working.",
+        "link": "Read the migration steps"
+    },
     "lock": {
         "locked": "Locked",
         "unlocked": "Unlocked",
