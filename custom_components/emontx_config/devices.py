@@ -18,10 +18,12 @@ _ESPHOME_DOMAIN = "esphome"
 _URL_PREFIX = "esphome-hass://"
 # The action of the bridge configuration that version 2.0 replaces
 _OLD_ACTION_SUFFIX = "_send_command"
-# ESPHome builds the unique id of an entity from its name, "emonTx firmware" in the
-# package. The second form is the one of registry entries it has not migrated yet.
+# The name of the update entity in esphome/emontx.yaml
+UPDATE_ENTITY_NAME = "emonTx firmware"
+# ESPHome builds the unique id of an entity from its name. The second form is the one
+# of registry entries it has not migrated yet.
 _UPDATE_UNIQUE_ID_SUFFIXES = (
-    "/update/emonTx firmware",
+    f"/update/{UPDATE_ENTITY_NAME}",
     "-update-emontx_firmware",
 )
 
@@ -116,8 +118,10 @@ def _update_known_devices(
 def _update_entity_id(hass: HomeAssistant, entry_id: str) -> str | None:
     """Return the firmware update entity of an ESPHome config entry."""
     for entity in er.async_entries_for_config_entry(er.async_get(hass), entry_id):
-        if entity.domain == "update" and entity.unique_id.endswith(
-            _UPDATE_UNIQUE_ID_SUFFIXES
+        if (
+            entity.domain == "update"
+            and not entity.disabled
+            and entity.unique_id.endswith(_UPDATE_UNIQUE_ID_SUFFIXES)
         ):
             return entity.entity_id
     return None

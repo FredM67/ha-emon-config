@@ -1,4 +1,6 @@
 """Test the list of devices the panel can talk to."""
+import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +12,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.emontx_config.const import CONF_KNOWN_DEVICES, DOMAIN
 from custom_components.emontx_config.devices import (
+    UPDATE_ENTITY_NAME,
     Device,
     as_dict,
     async_list_devices,
@@ -266,6 +269,36 @@ async def test_no_update_entity(hass: HomeAssistant, entry, ports):
     [device] = await async_list_devices(hass, entry)
 
     assert device.update_entity_id is None
+
+
+async def test_disabled_update_entity_is_ignored(
+    hass: HomeAssistant, entry, ports
+):
+    """A disabled update entity has no state, so it is not reported."""
+    esphome = _add_esphome(hass)
+    ports.append(_port(_url(esphome.entry_id)))
+    er.async_get(hass).async_get_or_create(
+        "update",
+        "esphome",
+        "AA:BB:CC:DD:EE:FF/0/update/emonTx firmware",
+        config_entry=esphome,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+
+    [device] = await async_list_devices(hass, entry)
+
+    assert device.update_entity_id is None
+
+
+def test_package_names_the_update_entity():
+    """The name the update entity is found by is the one the package gives it."""
+    package = Path(__file__).parent.parent / "esphome" / "emontx.yaml"
+    block = re.search(
+        r"^update:\n((?:[ #].*\n|\n)+)", package.read_text(encoding="utf-8"), re.M
+    )
+    names = re.findall(r"^    name: (.+?)\s*$", block.group(1), re.M)
+
+    assert names == [UPDATE_ENTITY_NAME]
 
 
 def test_as_dict():

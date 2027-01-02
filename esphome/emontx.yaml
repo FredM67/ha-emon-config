@@ -61,6 +61,7 @@ update:
   - platform: emontx
     id: emontx_firmware
     emontx_id: emontx_hub
+    # The panel finds this entity by this name
     name: emonTx firmware
 
 api:
