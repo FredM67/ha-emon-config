@@ -166,6 +166,7 @@ const ConnectionMixin = {
         leavePage() {
             if (this._unwatchHass) this._unwatchHass();
             this.stopPolling();
+            this.clearFlashTimers();
             this.unsubscribePort();
         },
 
@@ -239,7 +240,7 @@ const ConnectionMixin = {
                 this.handleEmontxData({ line: msg.line });
             } else if (msg.type === 'status') {
                 this.handlePortStatus(msg);
-            } else if (msg.type === 'update' && this.handleUpdateState) {
+            } else if (msg.type === 'update') {
                 this.handleUpdateState(msg);
             }
         },

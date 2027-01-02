@@ -10,6 +10,16 @@ function setTimeout(fn, ms) {
     delays.push(ms); timers.push(fn); return timers.length;
 }
 function clearTimeout(id) { if (id) timers[id - 1] = null; }
+// The ms of the timers still waiting
+function pending() { return delays.filter(function (ms, i) { return timers[i]; }); }
+// Let the waiting timer of that many ms run out
+function fire(ms) {
+    var i = delays.findIndex(function (d, n) { return d === ms && timers[n]; });
+    if (i < 0) throw new Error('no timer of ' + ms + ' ms is waiting');
+    var fn = timers[i];
+    timers[i] = null;
+    fn();
+}
 // Let queued commands and promise chains run (they need several microtask turns)
 async function settle() { for (var i = 0; i < 50; i++) { await Promise.resolve(); } }
 // The iframe's localStorage; each makeVm starts with an empty one
@@ -26,7 +36,11 @@ function makeVm() {
         selectedDevice: 'emonwifi', deviceName: 'emonwifi', sent: [], logs: [], logTypes: [],
         emontxConnected: false, emontxStatus: 'Unknown', wsMessageId: 1,
         pendingResponse: null, pendingListEnd: null, pendingCalibration: null,
-        devices: [], devicesLoaded: false, flashingFirmware: false,
+        devices: [], devicesLoaded: false, activeTab: 'config',
+        flashingFirmware: false, flashStatus: null, flashMessage: '', flashProgress: 0,
+        latestFirmwareBinUrl: 'https://example.org/emon32.bin', firmwareReleases: [],
+        selectedFirmwareVersion: null, advancedFirmwareMode: false, firmwareDirectUrl: '',
+        firmwareUpdateAvailable: true, firmwareLastCheck: 1,
         updateChannelNamesForDevice: function () {},
         upgradeRequired: false, configReceived: false, hasUnsavedChanges: false,
         deviceLocked: null, liveData: {},
@@ -51,13 +65,15 @@ function makeVm() {
         checkFirmwareUpdate: function () {},
         syncOriginalTempSensors: function () {}
     };
-    [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, DevicesMixin].forEach(function (mx) {
+    [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, DevicesMixin, FirmwareUpdateMixin].forEach(function (mx) {
         Object.keys(mx.methods).forEach(function (k) {
             if (!(k in vm)) vm[k] = mx.methods[k].bind(vm);
         });
     });
-    Object.keys(DevicesMixin.computed).forEach(function (k) {
-        Object.defineProperty(vm, k, { get: DevicesMixin.computed[k].bind(vm) });
+    [DevicesMixin, FirmwareUpdateMixin].forEach(function (mx) {
+        Object.keys(mx.computed || {}).forEach(function (k) {
+            Object.defineProperty(vm, k, { get: mx.computed[k].bind(vm) });
+        });
     });
     return vm;
 }
@@ -70,7 +86,14 @@ function feed(vm, lines) {
 // when and how a subscription is answered.
 function makeHass() {
     // devices: what list_devices answers
-    var hass = { subscriptions: [], calls: [], callError: null, listeners: {}, devices: [] };
+    var hass = {
+        subscriptions: [], calls: [], callError: null, listeners: {}, devices: [],
+        services_called: []
+    };
+    hass.callService = function (domain, service, data) {
+        hass.services_called.push([domain, service, data]);
+        return hass.callError ? Promise.reject(hass.callError) : Promise.resolve();
+    };
     hass.connection = {
         addEventListener: function (type, fn) {
             (hass.listeners[type] = hass.listeners[type] || []).push(fn);

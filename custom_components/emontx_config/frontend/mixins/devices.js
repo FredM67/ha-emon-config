@@ -129,11 +129,8 @@ const DevicesMixin = {
             this.liveData = {};
             this.hasUnsavedChanges = false;
             this.deviceLocked = null;
-            // The result of the last flash belongs to the previous device
-            if (!this.flashingFirmware) {
-                this.flashStatus = null;
-                this.flashMessage = '';
-            }
+            // A flash, running or ended, belongs to the previous device
+            this.resetFlash();
             this.updateChannelNamesForDevice();
             if (this.selectedDevice) this.log(`Switched to device: ${this.selectedDevice}`, 'info');
         },

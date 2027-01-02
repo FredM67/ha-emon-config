@@ -1,9 +1,33 @@
 /**
  * Firmware Update Mixin
- * Handles checking for firmware updates from GitHub releases and flashing
- * via the ESPHome emontx_updater component service.
+ * Handles checking for firmware updates from GitHub releases and flashing them.
+ *
+ * A flash is started with the flash_emontx action of the ESPHome package
+ * (esphome/emontx.yaml). Its progress is the state of the update entity, relayed
+ * by the port subscription ('update' messages), and its result a line on the port.
  */
+
+const FLASH_FAILED_LINE = 'ESPHome: firmware update failed: ';
+
+// How long the action may take to start the flash (it can be refused without a word)
+const FLASH_START_MS = 30000;
+// How long the result line may come after the update entity says the flash has ended
+const FLASH_RESULT_MS = 15000;
+
 const FirmwareUpdateMixin = {
+    computed: {
+        showFirmwareTab() {
+            const device = this.devices.find(d => d.name === this.selectedDevice);
+            return !!(device && device.update_entity_id) && this.device.hardware === 'emonPi3';
+        },
+
+        // The tab on screen. activeTab keeps the user's choice: at start the firmware
+        // tab is hidden until the configuration has named the hardware
+        visibleTab() {
+            return this.activeTab === 'firmware' && !this.showFirmwareTab ? 'config' : this.activeTab;
+        }
+    },
+
     methods: {
         async checkFirmwareUpdate() {
             // Auto-check based on frequency setting
@@ -190,12 +214,8 @@ const FirmwareUpdateMixin = {
 
         // ── Firmware flashing ──────────────────────────────────────────────
 
-        /**
-         * Call the ESPHome flash_emontx6 service with the latest release .bin URL.
-         * The ESPHome component fires esphome.emontx_flash_status events as it progresses.
-         */
+        /** Flash the selected firmware: direct URL, selected version or latest */
         flashFirmware() {
-            // Priority: direct URL → selected version → latest
             let binUrl = this.latestFirmwareBinUrl;
             if (this.advancedFirmwareMode) {
                 if (this.firmwareDirectUrl && this.firmwareDirectUrl.trim()) {
@@ -210,24 +230,7 @@ const FirmwareUpdateMixin = {
                 this.log('No firmware binary URL available — run a firmware check first', 'warning');
                 return;
             }
-            this._switchingBootloader = false;
-            this.flashingFirmware = true;
-            this.flashStatus = 'started';
-            this.flashMessage = '';
-            this.flashProgress = 0;
-
-            const service = this.deviceName + '_flash_emontx6';
-            if (this.hass && this.hass.callService) {
-                this.hass.callService('esphome', service, { url: binUrl });
-            } else if (this.ws) {
-                this.ws.send(JSON.stringify({
-                    id: this.wsMessageId++,
-                    type: 'call_service',
-                    domain: 'esphome',
-                    service: service,
-                    service_data: { url: binUrl }
-                }));
-            }
+            this.startFlash(binUrl, false);
         },
 
         /**
@@ -238,61 +241,110 @@ const FirmwareUpdateMixin = {
          */
         switchToUsbBootloader() {
             const binUrl = 'https://raw.githubusercontent.com/openenergymonitor/emon32-fw/main/bin/bootloaders/change-bootloader-usb.bin';
-            this._switchingBootloader = true;
+            this.startFlash(binUrl, true);
+        },
+
+        startFlash(url, switchingBootloader) {
+            this.clearFlashTimers();
+            clearTimeout(this._reloadTimer);
+            this._switchingBootloader = switchingBootloader;
             this.flashingFirmware = true;
             this.flashStatus = 'started';
             this.flashMessage = '';
             this.flashProgress = 0;
+            this._flashStartTimer = setTimeout(() => this.giveNoFlashVerdict(), FLASH_START_MS);
 
-            const service = this.deviceName + '_flash_emontx6';
+            const service = this.deviceName + '_flash_emontx';
+            // An empty SHA256: the download is flashed without that check
+            const data = { url: url, firmware_sha256: '' };
+            const failed = (err) => {
+                this.log('Could not start the flash: ' + ((err && err.message) || 'unknown error'), 'error');
+            };
             if (this.hass && this.hass.callService) {
-                this.hass.callService('esphome', service, { url: binUrl });
+                Promise.resolve(this.hass.callService('esphome', service, data)).catch(failed);
             } else if (this.ws) {
-                this.ws.send(JSON.stringify({
-                    id: this.wsMessageId++,
+                this.callBackend({
                     type: 'call_service',
                     domain: 'esphome',
                     service: service,
-                    service_data: { url: binUrl }
-                }));
+                    service_data: data
+                }).catch(failed);
             }
         },
 
-        /**
-         * Handle esphome.emontx_flash_status events fired by the ESPHome component.
-         * Called by connection.js subscribeToEvents (hass path) and handleWsMessage (WS path).
-         */
-        handleFlashStatus(data) {
-            // Filter by device — ESPHome device_id matches the selectedDevice name
-            if (data.device_id) {
-                const normalizedEvent = data.device_id.replace(/_/g, '-');
-                const normalizedSelected = this.selectedDevice.replace(/_/g, '-');
-                if (normalizedEvent !== normalizedSelected) return;
+        // The state of the update entity
+        handleUpdateState(msg) {
+            if (msg.in_progress) {
+                this.clearFlashTimers();
+                clearTimeout(this._reloadTimer);
+                this._updateInProgress = true;
+                this.flashingFirmware = true;
+                this.flashStatus = 'flashing';
+                this.flashMessage = '';
+                this.flashProgress = msg.percentage || 0;
+            } else if (this._updateInProgress) {
+                this._updateInProgress = false;
+                if (this.flashingFirmware) {
+                    this._flashResultTimer = setTimeout(() => this.giveNoFlashVerdict(), FLASH_RESULT_MS);
+                }
             }
+        },
 
-            this.flashStatus = data.status;
-            this.flashMessage = data.message || '';
-            this.flashProgress = parseInt(data.progress || 0);
-
-            if (data.status === 'complete') {
-                this.flashingFirmware = false;
+        // One of the two result lines, said by ESPHome on the port
+        handleFlashResult(line) {
+            this.clearFlashTimers();
+            this.flashingFirmware = false;
+            if (line.startsWith(FLASH_FAILED_LINE)) {
+                this.flashStatus = 'failed';
+                this.flashMessage = line.slice(FLASH_FAILED_LINE.length);
+                this.log('Firmware flash failed: ' + this.flashMessage, 'error');
+            } else {
+                this.flashStatus = 'complete';
+                this.flashMessage = '';
                 this.firmwareUpdateAvailable = false;
                 this.saveFirmwareSettings();
                 this.log('Firmware flash complete — device is rebooting', 'info');
-                // After the USB bootloader switch the device no longer runs the firmware
-                if (!this._switchingBootloader) {
-                    // Same boot delay as confirmReboot(). Clearing the last check makes the
-                    // version parsed from 'l' re-check GitHub, so the badge matches what was flashed.
-                    setTimeout(() => {
-                        this.log('Reloading device configuration after the flash...', 'info');
-                        this.firmwareLastCheck = 0;
-                        this.loadConfig();
-                    }, 5000);
-                }
-            } else if (data.status === 'failed') {
-                this.flashingFirmware = false;
-                this.log('Firmware flash failed: ' + (data.message || 'unknown error'), 'error');
+                this.reloadAfterFlash();
             }
+        },
+
+        // The flash has ended, or never began, and no result line came
+        giveNoFlashVerdict() {
+            this.clearFlashTimers();
+            this.flashingFirmware = false;
+            this.flashStatus = 'unknown';
+            this.flashMessage = '';
+            this.reloadAfterFlash();
+        },
+
+        reloadAfterFlash() {
+            // After the USB bootloader switch the device no longer runs the firmware
+            if (this._switchingBootloader) return;
+            clearTimeout(this._reloadTimer);
+            // Same boot delay as confirmReboot(). Clearing the last check makes the
+            // version parsed from 'l' re-check GitHub, so the badge matches what was flashed.
+            this._reloadTimer = setTimeout(() => {
+                this.log('Reloading device configuration after the flash...', 'info');
+                this.firmwareLastCheck = 0;
+                this.loadConfig();
+            }, 5000);
+        },
+
+        clearFlashTimers() {
+            clearTimeout(this._flashStartTimer);
+            clearTimeout(this._flashResultTimer);
+        },
+
+        // Forget the flash: another device is shown
+        resetFlash() {
+            this.clearFlashTimers();
+            clearTimeout(this._reloadTimer);
+            this._updateInProgress = false;
+            this._switchingBootloader = false;
+            this.flashingFirmware = false;
+            this.flashStatus = null;
+            this.flashMessage = '';
+            this.flashProgress = 0;
         }
     }
 };

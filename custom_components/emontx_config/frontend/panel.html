@@ -74,16 +74,16 @@
         <!-- Hidden, not removed: the terminal keeps its history -->
         <div v-show="!deviceNotice">
         <div class="tabs">
-            <div :class="['tab', activeTab === 'config' ? 'active' : '']" @click="activeTab = 'config'" :title="t.tooltips.tabConfig">{{ t.tabs.config }}</div>
-            <div :class="['tab', activeTab === 'accumulators' ? 'active' : '']" @click="activeTab = 'accumulators'" :title="t.tooltips.tabAccumulators">{{ t.tabs.accumulators }}</div>
-            <div :class="['tab', activeTab === 'data' ? 'active' : '']" @click="activeTab = 'data'" :title="t.tooltips.tabLiveData">{{ t.tabs.liveData }}</div>
-            <div :class="['tab', activeTab === 'terminal' ? 'active' : '']" @click="activeTab = 'terminal'" :title="t.tooltips.tabTerminal">{{ t.tabs.terminal }}</div>
-            <div :class="['tab', activeTab === 'firmware' ? 'active' : '']" @click="activeTab = 'firmware'" :title="t.tooltips.tabFirmware">{{ t.tabs.firmware }}</div>
+            <div :class="['tab', visibleTab === 'config' ? 'active' : '']" @click="activeTab = 'config'" :title="t.tooltips.tabConfig">{{ t.tabs.config }}</div>
+            <div :class="['tab', visibleTab === 'accumulators' ? 'active' : '']" @click="activeTab = 'accumulators'" :title="t.tooltips.tabAccumulators">{{ t.tabs.accumulators }}</div>
+            <div :class="['tab', visibleTab === 'data' ? 'active' : '']" @click="activeTab = 'data'" :title="t.tooltips.tabLiveData">{{ t.tabs.liveData }}</div>
+            <div :class="['tab', visibleTab === 'terminal' ? 'active' : '']" @click="activeTab = 'terminal'" :title="t.tooltips.tabTerminal">{{ t.tabs.terminal }}</div>
+            <div v-if="showFirmwareTab" :class="['tab', visibleTab === 'firmware' ? 'active' : '']" @click="activeTab = 'firmware'" :title="t.tooltips.tabFirmware">{{ t.tabs.firmware }}</div>
         </div>
 
         <!-- Device Configuration Tab -->
         <config-tab
-            v-show="activeTab === 'config'"
+            v-show="visibleTab === 'config'"
             :device="device"
             :t="t"
             :emontx-connected="emontxConnected"
@@ -134,7 +134,7 @@
 
         <!-- Serial Terminal Tab -->
         <terminal-tab
-            v-show="activeTab === 'terminal'"
+            v-show="visibleTab === 'terminal'"
             ref="terminal"
             :t="t"
             :lang="lang"
@@ -149,7 +149,8 @@
 
         <!-- Firmware Update Tab -->
         <firmware-tab
-            v-show="activeTab === 'firmware'"
+            v-if="showFirmwareTab"
+            v-show="visibleTab === 'firmware'"
             :t="t"
             :device="device"
             :firmware-check-frequency="firmwareCheckFrequency"
@@ -179,7 +180,7 @@
 
         <!-- Live Data Tab -->
         <live-data-tab
-            v-show="activeTab === 'data'"
+            v-show="visibleTab === 'data'"
             :t="t"
             :device="device"
             :live-data="liveData"
@@ -192,7 +193,7 @@
 
         <!-- Accumulators Tab -->
         <accumulators-tab
-            v-show="activeTab === 'accumulators'"
+            v-show="visibleTab === 'accumulators'"
             :t="t"
             :device="device"
             :live-data="liveData"
@@ -477,7 +478,7 @@
                 flashServiceAvailable() {
                     if (!this.hass || !this.hass.services || !this.deviceName) return false;
                     const esphomeServices = this.hass.services.esphome || {};
-                    return !!(esphomeServices[this.deviceName + '_flash_emontx6']);
+                    return !!(esphomeServices[this.deviceName + '_flash_emontx']);
                 },
                 voltageChannelCount() {
                     if (this.device.hardware === 'emonPi3') {

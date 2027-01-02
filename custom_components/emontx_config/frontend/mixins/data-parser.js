@@ -21,6 +21,9 @@ const DataParserMixin = {
             if (line.startsWith('ESPHome: ')) {
                 if (line === 'ESPHome: the port is paused, commands are dropped') {
                     this.log(this.t.port?.paused || line, 'warning');
+                } else if (line === 'ESPHome: firmware update done'
+                           || line.startsWith('ESPHome: firmware update failed: ')) {
+                    this.handleFlashResult(line);
                 }
                 return;
             }

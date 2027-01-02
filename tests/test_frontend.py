@@ -399,23 +399,298 @@ async def test_queued_commands_dropped_on_device_switch(js):
     assert r["err"] == "Device changed"
 
 
-async def test_flash_failure_keeps_status_and_message(js):
-    # emontx_updater sends "failed" with its reason when the download fails; the
-    # firmware tab shows both once the flash has ended
-    r = js("""
-        var vm = makeVm();
-        vm.handleFlashStatus = FirmwareUpdateMixin.methods.handleFlashStatus.bind(vm);
-        vm.flashingFirmware = true; vm.flashStatus = 'started'; vm.flashMessage = '';
-        vm.handleFlashStatus({ device_id: 'emonwifi', status: 'started', progress: '0', message: 'Downloading firmware' });
-        R.during = [vm.flashingFirmware, vm.flashMessage];
-        vm.handleFlashStatus({ device_id: 'emonwifi', status: 'failed', progress: '0', message: 'Firmware download failed' });
-        R.after = [vm.flashingFirmware, vm.flashStatus, vm.flashMessage];
-        vm.handleFlashStatus({ device_id: 'other-device', status: 'complete', progress: '100', message: '' });
-        R.other = [vm.flashStatus, vm.flashMessage];
+# The firmware flash: the action of the ESPHome package, the update entity relayed by
+# the backend and the result line on the port
+
+DONE = "ESPHome: firmware update done"
+FAILED = "ESPHome: firmware update failed: "
+BIN = "https://example.org/emon32.bin"
+
+FLASH_SETUP = """
+    var vm = makeVm();
+    var hass = makeHass();
+    vm.hass = hass;
+    R.reloads = 0;
+    vm.loadConfig = function () { R.reloads++; };
+    var update = function (inProgress, percentage) {
+        vm.handlePortMessage({ type: 'update', in_progress: inProgress,
+                               percentage: percentage, installed_version: 'v1.2.1' });
+    };
+    var line = function (text) { vm.handlePortMessage({ type: 'line', line: text }); };
+    var state = function () {
+        return [vm.flashingFirmware, vm.flashStatus, vm.flashProgress, vm.flashMessage];
+    };
+"""
+
+
+def flash(js, scenario: str) -> dict:
+    return js(FLASH_SETUP + scenario)
+
+
+async def test_flash_calls_the_package_action(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        R.calls = hass.services_called;
+        R.state = state();
+        R.pending = pending();
     """)
-    assert r["during"] == [True, "Downloading firmware"]
-    assert r["after"] == [False, "failed", "Firmware download failed"]
-    assert r["other"] == ["failed", "Firmware download failed"]
+    assert r["calls"] == [
+        ["esphome", "emonwifi_flash_emontx", {"url": BIN, "firmware_sha256": ""}]
+    ]
+    assert r["state"] == [True, "started", 0, ""]
+    assert r["pending"] == [30000]
+
+
+async def test_flash_calls_the_action_over_the_websocket(js):
+    r = flash(js, """
+        vm.hass = null;
+        vm.ws = makeWs();
+        vm.flashFirmware();
+        vm.handleWsMessage({ id: 1, type: 'result', success: false,
+                             error: { code: 'not_found', message: 'Service not found' } });
+        await settle();
+        R.sent = vm.ws.sent; R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["sent"] == [
+        {
+            "id": 1,
+            "type": "call_service",
+            "domain": "esphome",
+            "service": "emonwifi_flash_emontx",
+            "service_data": {"url": BIN, "firmware_sha256": ""},
+        }
+    ]
+    assert logged(r, "Could not start the flash: Service not found") == ["error"]
+
+
+async def test_flash_progress_from_update_state(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        update(true, null);
+        R.begun = state();
+        R.pending = pending();
+        update(true, 40);
+        R.state = state();
+    """)
+    assert r["begun"] == [True, "flashing", 0, ""]
+    assert r["pending"] == []
+    assert r["state"] == [True, "flashing", 40, ""]
+
+
+async def test_flash_started_elsewhere_is_shown(js):
+    # From the update card of Home Assistant, or from another panel
+    r = flash(js, """
+        update(false, null);
+        R.idle = [state(), pending()];
+        update(true, 10);
+        R.state = state();
+        line('ESPHome: firmware update done');
+        fire(5000);
+    """)
+    assert r["idle"] == [[False, None, 0, ""], []]
+    assert r["state"] == [True, "flashing", 10, ""]
+    assert r["reloads"] == 1
+
+
+async def test_flash_done_line(js):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        update(true, 100);
+        update(false, null);
+        line('{DONE}');
+        R.state = state();
+        R.badge = vm.firmwareUpdateAvailable;
+        R.saved = hass.calls.map(function (c) {{ return c.type; }});
+        R.pending = pending();
+        fire(5000);
+        R.lastCheck = vm.firmwareLastCheck;
+        R.logs = vm.logs;
+    """)
+    assert r["state"][:2] == [False, "complete"]
+    assert r["badge"] is False
+    assert r["saved"] == ["emontx_config/save_firmware_settings"]
+    assert r["pending"] == [5000]
+    assert r["reloads"] == 1
+    assert r["lastCheck"] == 0
+    # Still shown in the terminal, as any line
+    assert "RX: " + DONE in r["logs"]
+
+
+async def test_flash_failed_line(js):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        update(true, 30);
+        line('{FAILED}Firmware download failed');
+        update(false, null);
+        R.state = state();
+        R.pending = pending();
+        R.logs = vm.logs;
+    """)
+    assert r["state"][:2] == [False, "failed"]
+    assert r["state"][3] == "Firmware download failed"
+    assert r["pending"] == []
+    assert r["reloads"] == 0
+    assert "RX: " + FAILED + "Firmware download failed" in r["logs"]
+
+
+async def test_refused_before_start(js):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        line('{FAILED}the emonTx has no UART bootloader');
+        R.state = state();
+        R.pending = pending();
+    """)
+    assert r["state"] == [False, "failed", 0, "the emonTx has no UART bootloader"]
+    assert r["pending"] == []
+
+
+async def test_no_result_line_gives_no_verdict(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        update(true, 90);
+        update(false, null);
+        R.waiting = [state(), pending()];
+        update(false, null);  // a new version: the wait goes on, once
+        R.still = pending();
+        fire(15000);
+        R.state = state();
+        R.badge = vm.firmwareUpdateAvailable;
+        fire(5000);
+        R.lastCheck = vm.firmwareLastCheck;
+    """)
+    assert r["waiting"][0][:2] == [True, "flashing"]
+    assert r["waiting"][1] == [15000]
+    assert r["still"] == [15000]
+    assert r["state"][:2] == [False, "unknown"]
+    assert r["badge"] is True
+    assert r["reloads"] == 1
+    assert r["lastCheck"] == 0
+
+
+async def test_flash_seen_again_cancels_the_wait(js):
+    # The API connection to the ESP dropped for a moment during the flash
+    r = flash(js, """
+        vm.flashFirmware();
+        update(true, 20);
+        update(false, null);
+        update(true, 60);
+        R.state = state();
+        R.pending = pending();
+    """)
+    assert r["state"][:3] == [True, "flashing", 60]
+    assert r["pending"] == []
+
+
+async def test_flash_never_starts(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        update(false, null);
+        R.waiting = pending();
+        fire(30000);
+        R.state = state();
+        fire(5000);
+    """)
+    assert r["waiting"] == [30000]
+    assert r["state"][:2] == [False, "unknown"]
+    assert r["reloads"] == 1
+
+
+@pytest.mark.parametrize("outcome", ["line", "silence"])
+async def test_no_reload_after_bootloader_switch(js, outcome):
+    r = flash(js, f"""
+        vm.switchToUsbBootloader();
+        R.calls = hass.services_called;
+        update(true, 50);
+        update(false, null);
+        if ('{outcome}' === 'line') line('{DONE}'); else fire(15000);
+        R.state = state();
+        R.pending = pending();
+        // The next flash is an ordinary one again
+        vm.flashFirmware();
+        line('{DONE}');
+        R.next = pending();
+    """)
+    assert r["calls"][0][1] == "emonwifi_flash_emontx"
+    assert r["calls"][0][2]["url"].endswith("/change-bootloader-usb.bin")
+    assert r["calls"][0][2]["firmware_sha256"] == ""
+    assert r["state"][:2] == [False, "complete" if outcome == "line" else "unknown"]
+    assert r["pending"] == []
+    assert r["next"] == [5000]
+
+
+@pytest.mark.parametrize("again", ["vm.flashFirmware();", "update(true, 10);"])
+async def test_new_flash_cancels_the_pending_reload(js, again):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        line('{DONE}');
+        {again}
+        R.pending = pending().indexOf(5000);
+    """)
+    assert r["pending"] == -1
+
+
+async def test_switching_device_forgets_the_flash(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        update(true, 40);
+        update(false, null);
+        vm.selectedDevice = 'emontx4';
+        vm.switchDevice();
+        R.state = state();
+        R.flashTimers = pending().filter(function (ms) { return ms === 15000 || ms === 30000; });
+        update(false, null);  // the other device is idle
+        R.after = pending().indexOf(15000);
+
+        vm.flashFirmware();
+        vm.selectedDevice = 'emonwifi';
+        vm.switchDevice();
+        R.started = pending().indexOf(30000);
+    """)
+    assert r["state"] == [False, None, 0, ""]
+    assert r["flashTimers"] == []
+    assert r["after"] == -1
+    assert r["started"] == -1
+
+
+async def test_leaving_the_page_stops_the_flash_timers(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        vm.leavePage();
+        R.started = pending();
+        vm.flashFirmware();
+        update(true, 40);
+        update(false, null);
+        vm.leavePage();
+        R.ended = pending();
+    """)
+    assert r["started"] == []
+    assert r["ended"] == []
+
+
+@pytest.mark.parametrize(
+    "update_entity_id, hardware, shown",
+    [
+        ("update.emonwifi_emontx_firmware", "emonPi3", True),
+        ("update.emonwifi_emontx_firmware", "emonTx4", False),
+        ("update.emonwifi_emontx_firmware", "", False),
+        (None, "emonPi3", False),
+    ],
+)
+async def test_firmware_tab_needs_the_update_entity(
+    js, update_entity_id, hardware, shown
+):
+    r = js(f"""
+        var vm = makeVm();
+        vm.devices = [{{ name: 'emonwifi', state: 'ready',
+                        update_entity_id: {json.dumps(update_entity_id)} }}];
+        vm.device.hardware = '{hardware}';
+        vm.activeTab = 'firmware';
+        R.shown = [vm.showFirmwareTab, vm.visibleTab];
+        vm.activeTab = 'terminal';
+        R.other = vm.visibleTab;
+    """)
+    assert r["shown"] == [shown, "firmware" if shown else "config"]
+    assert r["other"] == "terminal"
 
 
 # The transport: the port subscription and the commands of websocket.py
@@ -653,16 +928,6 @@ async def test_closed_session_is_subscribed_again(js):
     assert r["pending"] == [5000]
     assert r["count"] == 2
     assert r["left"] == 0
-
-
-async def test_update_message_waits_for_its_handler(js):
-    r = js("""
-        var vm = makeVm();
-        vm.handlePortMessage({ type: 'update' });
-        vm.handleUpdateState = function (msg) { R.update = msg; };
-        vm.handlePortMessage({ type: 'update', state: 'on' });
-    """)
-    assert r["update"] == {"type": "update", "state": "on"}
 
 
 async def test_refused_resubscription_after_a_reconnect(js):
