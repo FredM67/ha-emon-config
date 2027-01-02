@@ -49,6 +49,21 @@ async def _async_open_serial(
     return await serialx.open_serial_connection(url=url, baudrate=BAUD_RATE)
 
 
+INVALID_COMMAND = (
+    f"A command is 1 to {COMMAND_MAX_LENGTH} printable ASCII characters,"
+    " not only spaces"
+)
+
+
+def is_valid_command(command: str) -> bool:
+    """Return whether a command can be sent to the device."""
+    return (
+        bool(command.strip(" "))
+        and len(command) <= COMMAND_MAX_LENGTH
+        and all(" " <= char <= "~" for char in command)
+    )
+
+
 def _describe(err: Exception) -> str:
     """Return the text of an exception, or its class name if it has none."""
     return str(err) or type(err).__name__
@@ -110,19 +125,11 @@ class PortSession:
 
     async def async_send(self, subscriber: object, command: str) -> None:
         """Write a command to the port, followed by LF."""
+        if not is_valid_command(command):
+            raise PortError("invalid_command", INVALID_COMMAND)
         # The device splits a command into words, so spaces around one do not
         # matter to it, and it ignores a blank line
         words = command.strip(" ")
-        if (
-            not words
-            or len(command) > COMMAND_MAX_LENGTH
-            or not all(" " <= char <= "~" for char in command)
-        ):
-            raise PortError(
-                "invalid_command",
-                f"A command is 1 to {COMMAND_MAX_LENGTH} printable ASCII characters,"
-                " not only spaces",
-            )
         if self._writer is None:
             raise PortError("not_open", "The serial port is not open")
         # A "y" confirms the question the device asked last, which only the

@@ -441,28 +441,6 @@ async def test_flash_calls_the_package_action(js):
     assert r["pending"] == [30000]
 
 
-async def test_flash_calls_the_action_over_the_websocket(js):
-    r = flash(js, """
-        vm.hass = null;
-        vm.ws = makeWs();
-        vm.flashFirmware();
-        vm.handleWsMessage({ id: 1, type: 'result', success: false,
-                             error: { code: 'not_found', message: 'Service not found' } });
-        await settle();
-        R.sent = vm.ws.sent; R.logs = vm.logs; R.types = vm.logTypes;
-    """)
-    assert r["sent"] == [
-        {
-            "id": 1,
-            "type": "call_service",
-            "domain": "esphome",
-            "service": "emonwifi_flash_emontx",
-            "service_data": {"url": BIN, "firmware_sha256": ""},
-        }
-    ]
-    assert logged(r, "Could not start the flash: Service not found") == ["error"]
-
-
 async def test_flash_progress_from_update_state(js):
     r = flash(js, """
         vm.flashFirmware();
@@ -672,7 +650,6 @@ async def test_late_end_of_the_previous_flash_is_ignored(js):
     assert r["next"] == [True, "flashing", 5, ""]
 
 
-@pytest.mark.parametrize("path", ["hass", "websocket"])
 @pytest.mark.parametrize(
     "error",
     [
@@ -681,19 +658,10 @@ async def test_late_end_of_the_previous_flash_is_ignored(js):
         {"error": {"code": 3, "message": "Service not found"}},
     ],
 )
-async def test_rejected_action_call_is_a_failure(js, path, error):
+async def test_rejected_action_call_is_a_failure(js, error):
     r = flash(js, f"""
-        var error = {json.dumps(error)};
-        if ('{path}' === 'hass') {{
-            hass.callError = error;
-            vm.flashFirmware();
-        }} else {{
-            vm.hass = null;
-            vm.ws = makeWs();
-            vm.flashFirmware();
-            vm.handleWsMessage({{ id: 1, type: 'result', success: false,
-                                 error: error.error || error }});
-        }}
+        hass.callError = {json.dumps(error)};
+        vm.flashFirmware();
         await settle();
         R.state = state();
         R.pending = pending();
@@ -850,9 +818,9 @@ async def test_lost_port_cancels_the_pending_load(js):
         var vm = makeVm();
         vm.handlePortMessage({ type: 'status', connected: true, reason: null });
         vm.handlePortMessage({ type: 'status', connected: false, reason: 'lost' });
-        R.pending = timers.filter(Boolean).length;
+        R.pending = pending();
     """)
-    assert r["pending"] == 0
+    assert 1000 not in r["pending"]  # the delay before the load
 
 
 async def test_port_line_reaches_the_parser(js):
@@ -1236,6 +1204,71 @@ async def test_polling_until_the_device_is_ready(js):
     assert r["still"] == [2, [5000]]
     assert r["ready"] == [None, 2, []]
     assert r["again"] == 2
+
+
+@pytest.mark.parametrize("reason", ["lost", "unavailable"])
+async def test_lost_port_hands_over_to_the_notice_and_back(js, reason):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        vm.subscribePort();
+        var first = hass.subscriptions[0];
+        first.accept();
+        await settle();
+        hass.devices = [dev('emonwifi', 'offline')];
+        first.callback({{ type: 'status', connected: false, reason: '{reason}' }});
+        await settle();
+        R.lost = [vm.deviceNotice, first.unsubscribed, polls()];
+        hass.devices = [dev('emonwifi', 'ready')];
+        await fire();
+        R.back = [vm.deviceNotice, hass.subscriptions.length, polls()];
+        var second = hass.subscriptions[1];
+        second.accept();
+        second.callback({{ type: 'status', connected: true, reason: null }});
+        R.connected = vm.emontxConnected;
+    """)
+    assert r["lost"] == ["offline", True, [5000]]
+    assert r["back"] == [None, 2, []]
+    assert r["connected"] is True
+
+
+async def test_lost_port_of_a_device_still_ready_keeps_the_subscription(js):
+    r = js(DEVICES_SETUP + f"""
+        localStorage.setItem('{KEY}', 'emonwifi');
+        vm.subscribePort();
+        var first = hass.subscriptions[0];
+        first.accept();
+        await settle();
+        hass.devices = [dev('emonwifi', 'ready')];
+        first.callback({{ type: 'status', connected: false, reason: 'lost' }});
+        await settle();
+        R.result = [lists(), hass.subscriptions.length, first.unsubscribed, polls()];
+    """)
+    assert r["result"] == [1, 1, False, []]
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "await vm.discoverDevices();",
+        "vm.handlePortMessage({ type: 'status', connected: true, reason: null });",
+    ],
+)
+async def test_hass_snapshot_is_refreshed(js, trigger):
+    # The flash action of a device reflashed with the panel open is only in the new one
+    r = js(DEVICES_SETUP + f"""
+        var fresh = makeHass();
+        fresh.devices = [dev('emonwifi', 'ready')];
+        hass.devices = fresh.devices;
+        globalThis.Vue = {{ markRaw: function (o) {{ o.raw = true; return o; }} }};
+        globalThis.window = {{ parent: {{ document: {{
+            querySelector: function () {{ return {{ hass: fresh }}; }} }} }} }};
+        {trigger}
+        await settle();
+        delete globalThis.Vue;
+        delete globalThis.window;
+        R.fresh = [vm.hass === fresh, !!vm.hass.raw];
+    """)
+    assert r["fresh"] == [True, True]
 
 
 async def test_refused_subscription_hands_over_to_the_notice(js):

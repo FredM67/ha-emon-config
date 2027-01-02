@@ -184,6 +184,23 @@ async def test_send_without_open_port(hass):
     assert fake.written == []
 
 
+@pytest.mark.parametrize("failing", ["fail_write", "fail_drain"])
+async def test_failed_write_is_reported_to_the_sender(hass, failing):
+    fake, session = make(hass)
+    seen, _ = await subscribed(hass, session)
+    seen.clear()
+    setattr(fake, failing, OSError("broken pipe"))
+
+    with pytest.raises(PortError, match="broken pipe") as err:
+        await session.async_send("a", "l")
+
+    assert err.value.code == "not_open"
+    # Only the read side decides that the port is lost
+    assert session.connected is True
+    assert seen == []
+    await session.async_close()
+
+
 async def test_confirmation_guard(hass, freezer):
     fake, session = make(hass)
     await subscribed(hass, session)

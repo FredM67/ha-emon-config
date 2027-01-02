@@ -9,10 +9,13 @@ class _FakeWriter:
         self._port = port
 
     def write(self, data: bytes) -> None:
+        if self._port.fail_write is not None:
+            raise self._port.fail_write
         self._port.written.append(bytes(data))
 
     async def drain(self) -> None:
-        pass
+        if self._port.fail_drain is not None:
+            raise self._port.fail_drain
 
     def close(self) -> None:
         self._port.closed = True
@@ -26,6 +29,8 @@ class FakePort:
         self.open_count = 0
         self.written: list[bytes] = []
         self.closed = False
+        self.fail_write: Exception | None = None
+        self.fail_drain: Exception | None = None
         # Set to an event to keep open() pending until the event is set
         self.gate: asyncio.Event | None = None
         self._reader: asyncio.StreamReader | None = None

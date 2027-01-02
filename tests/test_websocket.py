@@ -456,6 +456,17 @@ async def test_service_rejects_long_command(hass, entry, fake):
     assert fake.written == [b"x" * 63 + b"\n"]
 
 
+@pytest.mark.parametrize(
+    "command", ["", "   ", "x" * 64, "caf\u00e9", "a\nb", "\t"]
+)
+async def test_service_refuses_unsendable_command_without_opening(
+    hass, entry, fake, command
+):
+    with pytest.raises(vol.Invalid):
+        await send_service(hass, command)
+    assert fake.open_count == 0
+
+
 async def test_service_device_not_ready(hass, entry, fake):
     with pytest.raises(ServiceValidationError):
         await send_service(hass, "l", device="nobody")

@@ -23,7 +23,12 @@ import voluptuous as vol
 
 from . import websocket
 from .const import DOMAIN
-from .port import COMMAND_MAX_LENGTH, SERVICE_SUBSCRIBER, PortManager
+from .port import (
+    INVALID_COMMAND,
+    SERVICE_SUBSCRIBER,
+    PortManager,
+    is_valid_command,
+)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -60,13 +65,18 @@ FIRMWARE_SETTINGS_SCHEMA = vol.Schema(
     extra=vol.REMOVE_EXTRA,
 )
 
+def _command(value: str) -> str:
+    """Refuse, before the port is opened, a command that cannot be sent."""
+    if not is_valid_command(value):
+        raise vol.Invalid(INVALID_COMMAND)
+    return value
+
+
 SEND_COMMAND_SCHEMA = vol.Schema(
     {
         # ESPHome device name as used in its action names: "emontx6_old"
         vol.Required("device"): vol.All(cv.string, vol.Match(r"^[a-z0-9_]+$")),
-        vol.Required("command"): vol.All(
-            cv.string, vol.Length(min=1, max=COMMAND_MAX_LENGTH)
-        ),
+        vol.Required("command"): vol.All(cv.string, _command),
     }
 )
 

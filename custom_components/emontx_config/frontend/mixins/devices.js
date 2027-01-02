@@ -55,6 +55,8 @@ const DevicesMixin = {
                 return;
             }
             if (request !== this._listRequest) return;
+            // A device that has just appeared may have added actions (flash)
+            this.refreshHass();
 
             const hadNotice = this.deviceNotice !== null;
             this.devices = devices;

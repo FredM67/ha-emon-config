@@ -144,6 +144,18 @@ const ConnectionMixin = {
             }
         },
 
+        // hass is a snapshot: its actions and states are those of when it was taken.
+        // Take a new one, so that what Vue computes from it follows Home Assistant.
+        refreshHass() {
+            if (!this.hass) return;
+            try {
+                const hass = window.parent.document.querySelector('home-assistant').hass;
+                if (hass && hass.connection) this.hass = Vue.markRaw(hass);
+            } catch (e) {
+                console.log('Could not get hass from parent:', e);
+            }
+        },
+
         // The library's own resubscribing is off (see subscribePort): a refusal
         // after a reconnect would not reach us. So subscribe again here.
         watchHassConnection() {
@@ -257,7 +269,12 @@ const ConnectionMixin = {
                 this._resubscribeTimer = setTimeout(() => this.subscribePort(), RESUBSCRIBE_DELAY_MS);
             } else if (!msg.connected) {
                 clearTimeout(this._loadTimer);
+                // The ESP may be gone: the notice and its polling take over. The
+                // backend keeps trying to open the port meanwhile
+                if (msg.reason === 'lost' || msg.reason === 'unavailable') this.discoverDevices();
             } else if (!wasConnected) {
+                // A restarted ESP may offer other actions
+                this.refreshHass();
                 this.log(`Connected to ${this.deviceName}`, 'info');
                 this._loadTimer = setTimeout(() => this.loadConfig(), 1000);
             }
