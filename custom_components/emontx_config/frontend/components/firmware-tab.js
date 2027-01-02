@@ -28,6 +28,11 @@ EmonVue.component('firmware-tab', {
         };
     },
     computed: {
+        // Names the version once the restarted device has reported it
+        flashCompleteText() {
+            if (!this.flashMessage) return this.t.config.flashComplete;
+            return this.t.config.flashCompleteVersion.replace('{version}', this.flashMessage);
+        },
         effectiveVersion() {
             if (this.advancedFirmwareMode && this.selectedFirmwareVersion) {
                 return this.selectedFirmwareVersion;
@@ -210,7 +215,7 @@ EmonVue.component('firmware-tab', {
                             <!-- Result of the last flash, until the next one starts -->
                             <div v-if="flashStatus === 'complete' || flashStatus === 'failed'"
                                  :style="{ fontSize: '12px', marginTop: '8px', fontWeight: 'bold', color: flashStatus === 'failed' ? '#e53935' : '#4CAF50' }">
-                                {{ flashStatus === 'failed' ? t.config.flashFailed : t.config.flashComplete }}
+                                {{ flashStatus === 'failed' ? t.config.flashFailed : flashCompleteText }}
                                 <div v-if="flashStatus === 'failed' && flashMessage" style="font-weight: normal;">{{ flashMessage }}</div>
                             </div>
                             <div v-else-if="flashStatus === 'unknown'"

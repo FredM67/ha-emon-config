@@ -353,6 +353,8 @@ const DataParserMixin = {
                     }
                     else if (key === 'version') {
                         this.device.firmware_version = val;
+                        // The restarted device answers after a flash: the result can name what it runs now
+                        if (this.flashStatus === 'complete') this.flashMessage = val;
                         // Check for firmware updates (emonPi3 and emonTx6 share the same firmware)
                         if (this.device.hardware === 'emonPi3' || this.device.hardware === 'emonTx6') {
                             this.checkFirmwareUpdate();

@@ -506,6 +506,31 @@ async def test_flash_started_elsewhere_is_shown(js):
     assert r["reloads"] == 1
 
 
+async def test_completed_flash_names_the_version_the_device_reports(js):
+    r = flash(js, f"""
+        vm.flashFirmware();
+        update(true, 100);
+        update(false, null);
+        line('{DONE}');
+        R.before = [vm.flashStatus, vm.flashMessage];
+        line('version = v1.2.1');
+        R.after = [vm.flashStatus, vm.flashMessage];
+    """)
+    assert r["before"] == ["complete", ""]
+    assert r["after"] == ["complete", "v1.2.1"]
+
+
+async def test_version_line_leaves_a_failed_flash_alone(js):
+    r = flash(js, """
+        vm.flashFirmware();
+        update(true, 50);
+        line('ESPHome: firmware update failed: the download failed');
+        line('version = v1.2.0');
+        R.after = [vm.flashStatus, vm.flashMessage];
+    """)
+    assert r["after"] == ["failed", "the download failed"]
+
+
 async def test_flash_done_line(js):
     r = flash(js, f"""
         vm.flashFirmware();

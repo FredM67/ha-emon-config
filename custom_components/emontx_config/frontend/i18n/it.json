@@ -106,6 +106,7 @@
         "flashingFirmware": "Flashing...",
         "flashStarted": "In attesa che il dispositivo avvii il flash...",
         "flashComplete": "Flash complete — device is rebooting",
+        "flashCompleteVersion": "Flash completato — il dispositivo ora esegue {version}",
         "flashFailed": "Flash failed — check ESPHome logs",
         "flashUnknown": "Il flash è terminato, ma questa versione di ESPHome non ne comunica il risultato. Controllare la versione del firmware mostrata sopra o il log di ESPHome.",
         "flashServiceMissing": "Servizio flash OTA non disponibile",
