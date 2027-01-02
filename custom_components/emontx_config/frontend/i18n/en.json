@@ -104,10 +104,13 @@
         "firmwareDirectUrlOverride": "Version selector disabled — direct URL will be used",
         "firmwareDirectUrlActive": "Direct URL",
         "flashingFirmware": "Flashing...",
+        "flashStarted": "Waiting for the device to start the flash...",
         "flashComplete": "Flash complete — device is rebooting",
+        "flashCompleteVersion": "Flash complete — the device now runs {version}",
         "flashFailed": "Flash failed — check ESPHome logs",
+        "flashUnknown": "The flash has ended, but this ESPHome version does not report its result. Check the firmware version shown above, or the ESPHome log.",
         "flashServiceMissing": "OTA flash service not available",
-        "flashServiceMissingNote": "The emontx_updater component is not loaded on this ESPHome device. Add emontx_updater (and http_request) to your ESPHome configuration and reflash the device via USB to enable OTA firmware updates.",
+        "flashServiceMissingNote": "The flash_emontx action is not available on this ESPHome device. Add the emontx package of this integration (esphome/emontx.yaml) to your ESPHome configuration and install it on the device to enable OTA firmware updates.",
         "uartBootloaderTitle": "One-time USB setup required (emonTx6 / emonPi3)",
         "uartBootloaderNote": "OTA flashing requires the UART SAM-BA bootloader. If this is your first OTA flash, connect the device via USB, copy change-bootloader-uart.uf2 from the emon32-fw release onto the EMONBOOT drive, then eject. This only needs to be done once.",
         "uartBootloaderDocLink": "Step-by-step instructions: Changing the bootloader (OpenEnergyMonitor docs)",
@@ -253,10 +256,19 @@
         "confirm": "Yes, Reboot",
         "cancel": "Cancel"
     },
-    "migration": {
-        "title": "Version 2.0 will need a new ESPHome configuration.",
-        "message": "From version 2.0, this panel no longer works with the emontx_ha_bridge and emontx_updater ESPHome components. The ESPHome device connected to your emonPi/Tx must be reflashed with a new configuration before you update the panel. Nothing to do today: this version keeps working.",
-        "link": "Read the migration steps"
+    "deviceNotice": {
+        "oldConfigTitle": "This device still runs the 1.x configuration.",
+        "oldConfigMessage": "Version 2 of the panel needs the new ESPHome configuration, with the emontx serial port. The device must be reflashed with it before the panel can be used.",
+        "oldConfigLink": "Read the migration steps",
+        "offlineTitle": "The device is not connected to Home Assistant.",
+        "offlineMessage": "The panel carries on by itself as soon as the device is back.",
+        "noneTitle": "No device with an emontx serial port was found.",
+        "noneMessage": "Either the ESPHome device is not connected to Home Assistant, or it is not configured for the panel yet.",
+        "noneLink": "Read the setup instructions",
+        "states": {
+            "offline": "offline",
+            "old_config": "old configuration"
+        }
     },
     "lock": {
         "locked": "Locked",
@@ -366,5 +378,13 @@
         "btnImportNames": "Import channel names from JSON file",
         "btnApplyChanges": "Send pending changes to device",
         "btnDiscardChanges": "Discard pending changes"
+    },
+    "port": {
+        "errors": {
+            "not_open": "The serial port of the device is not open. The command was not sent.",
+            "invalid_command": "The command was refused: at most 63 printable ASCII characters.",
+            "confirmation_refused": "Another panel is waiting for a confirmation. Your 'y' was not sent."
+        },
+        "paused": "The port is paused by ESPHome (pause or firmware update): commands are dropped."
     }
 }

@@ -104,10 +104,13 @@
         "firmwareDirectUrlOverride": "Sélecteur de version désactivé — l'URL directe sera utilisée",
         "firmwareDirectUrlActive": "URL directe",
         "flashingFirmware": "Flashing...",
+        "flashStarted": "En attente du démarrage du flash par l'appareil...",
         "flashComplete": "Flash complete — device is rebooting",
+        "flashCompleteVersion": "Flash terminé — l'appareil exécute maintenant {version}",
         "flashFailed": "Flash failed — check ESPHome logs",
+        "flashUnknown": "Le flash est terminé, mais cette version d'ESPHome n'en communique pas le résultat. Vérifiez la version du firmware affichée ci-dessus, ou le journal ESPHome.",
         "flashServiceMissing": "Service de flash OTA non disponible",
-        "flashServiceMissingNote": "Le composant emontx_updater n'est pas chargé sur cet appareil ESPHome. Ajoutez emontx_updater (et http_request) à votre configuration ESPHome et reflashez l'appareil via USB pour activer les mises à jour OTA.",
+        "flashServiceMissingNote": "L'action flash_emontx n'est pas disponible sur cet appareil ESPHome. Ajoutez le package emontx de cette intégration (esphome/emontx.yaml) à votre configuration ESPHome et installez-la sur l'appareil pour activer les mises à jour OTA.",
         "uartBootloaderTitle": "Configuration USB unique requise (emonTx6 / emonPi3)",
         "uartBootloaderNote": "Le flash OTA nécessite le bootloader UART SAM-BA. Si c'est votre premier flash OTA, connectez l'appareil via USB, copiez change-bootloader-uart.uf2 depuis la version emon32-fw sur le lecteur EMONBOOT, puis éjectez. Cela ne doit être fait qu'une seule fois.",
         "uartBootloaderDocLink": "Instructions détaillées : Changer le bootloader (documentation OpenEnergyMonitor)",
@@ -253,10 +256,19 @@
         "confirm": "Oui, Redémarrer",
         "cancel": "Annuler"
     },
-    "migration": {
-        "title": "La version 2.0 demandera une nouvelle configuration ESPHome.",
-        "message": "À partir de la version 2.0, ce panneau ne fonctionne plus avec les composants ESPHome emontx_ha_bridge et emontx_updater. L'appareil ESPHome relié à votre emonPi/Tx devra être reflashé avec une nouvelle configuration avant de mettre le panneau à jour. Rien à faire aujourd'hui : cette version continue de fonctionner.",
-        "link": "Lire les étapes de migration"
+    "deviceNotice": {
+        "oldConfigTitle": "Cet appareil utilise encore la configuration 1.x.",
+        "oldConfigMessage": "La version 2 du panneau demande la nouvelle configuration ESPHome, avec le port série emontx. L'appareil doit être reflashé avec celle-ci avant de pouvoir utiliser le panneau.",
+        "oldConfigLink": "Lire les étapes de migration",
+        "offlineTitle": "L'appareil n'est pas connecté à Home Assistant.",
+        "offlineMessage": "Le panneau reprend de lui-même dès que l'appareil est de retour.",
+        "noneTitle": "Aucun appareil avec un port série emontx n'a été trouvé.",
+        "noneMessage": "Soit l'appareil ESPHome n'est pas connecté à Home Assistant, soit il n'est pas encore configuré pour le panneau.",
+        "noneLink": "Lire les instructions d'installation",
+        "states": {
+            "offline": "hors ligne",
+            "old_config": "ancienne configuration"
+        }
     },
     "lock": {
         "locked": "Verrouillé",
@@ -366,5 +378,13 @@
         "btnImportNames": "Importer les noms depuis un fichier JSON",
         "btnApplyChanges": "Envoyer les modifications en attente à l'appareil",
         "btnDiscardChanges": "Annuler les modifications en attente"
+    },
+    "port": {
+        "errors": {
+            "not_open": "Le port série de l'appareil n'est pas ouvert. La commande n'a pas été envoyée.",
+            "invalid_command": "La commande a été refusée : 63 caractères ASCII imprimables au maximum.",
+            "confirmation_refused": "Un autre panneau attend une confirmation. Votre 'y' n'a pas été envoyé."
+        },
+        "paused": "Le port est mis en pause par ESPHome (pause ou mise à jour du firmware) : les commandes sont ignorées."
     }
 }

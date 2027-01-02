@@ -104,10 +104,13 @@
         "firmwareDirectUrlOverride": "Selector de versión desactivado — se usará la URL directa",
         "firmwareDirectUrlActive": "URL directa",
         "flashingFirmware": "Flashing...",
+        "flashStarted": "Esperando a que el dispositivo inicie el flasheo...",
         "flashComplete": "Flash complete — device is rebooting",
+        "flashCompleteVersion": "Flash completado — el dispositivo ejecuta ahora {version}",
         "flashFailed": "Flash failed — check ESPHome logs",
+        "flashUnknown": "El flasheo ha terminado, pero esta versión de ESPHome no comunica su resultado. Compruebe la versión del firmware mostrada arriba o el registro de ESPHome.",
         "flashServiceMissing": "Servicio de flash OTA no disponible",
-        "flashServiceMissingNote": "El componente emontx_updater no está cargado en este dispositivo ESPHome. Añada emontx_updater (y http_request) a su configuración ESPHome y vuelva a flashear el dispositivo por USB para habilitar las actualizaciones OTA.",
+        "flashServiceMissingNote": "La acción flash_emontx no está disponible en este dispositivo ESPHome. Añada el paquete emontx de esta integración (esphome/emontx.yaml) a su configuración ESPHome e instálela en el dispositivo para habilitar las actualizaciones OTA.",
         "uartBootloaderTitle": "Configuración USB única requerida (emonTx6 / emonPi3)",
         "uartBootloaderNote": "El flash OTA requiere el bootloader UART SAM-BA. Si es el primer flash OTA, conecte el dispositivo por USB, copie change-bootloader-uart.uf2 de la versión emon32-fw a la unidad EMONBOOT y expúlsela. Esto solo debe hacerse una vez.",
         "uartBootloaderDocLink": "Instrucciones paso a paso: Cambiar el bootloader (documentación OpenEnergyMonitor)",
@@ -232,10 +235,19 @@
         "confirm": "Sí, Reiniciar",
         "cancel": "Cancelar"
     },
-    "migration": {
-        "title": "La versión 2.0 necesitará una nueva configuración de ESPHome.",
-        "message": "A partir de la versión 2.0, este panel deja de funcionar con los componentes de ESPHome emontx_ha_bridge y emontx_updater. El dispositivo ESPHome conectado a su emonPi/Tx deberá flashearse de nuevo con una nueva configuración antes de actualizar el panel. No hay nada que hacer hoy: esta versión sigue funcionando.",
-        "link": "Leer los pasos de migración"
+    "deviceNotice": {
+        "oldConfigTitle": "Este dispositivo sigue usando la configuración 1.x.",
+        "oldConfigMessage": "La versión 2 del panel necesita la nueva configuración de ESPHome, con el puerto serie emontx. Hay que flashear de nuevo el dispositivo con ella antes de poder usar el panel.",
+        "oldConfigLink": "Leer los pasos de migración",
+        "offlineTitle": "El dispositivo no está conectado a Home Assistant.",
+        "offlineMessage": "El panel continúa solo en cuanto el dispositivo vuelva.",
+        "noneTitle": "No se ha encontrado ningún dispositivo con un puerto serie emontx.",
+        "noneMessage": "O el dispositivo ESPHome no está conectado a Home Assistant, o todavía no está configurado para el panel.",
+        "noneLink": "Leer las instrucciones de instalación",
+        "states": {
+            "offline": "sin conexión",
+            "old_config": "configuración antigua"
+        }
     },
     "lock": {
         "locked": "Bloqueado",
@@ -345,5 +357,13 @@
         "btnImportNames": "Importar nombres de canales desde archivo JSON",
         "btnApplyChanges": "Enviar cambios pendientes al dispositivo",
         "btnDiscardChanges": "Descartar cambios pendientes"
+    },
+    "port": {
+        "errors": {
+            "not_open": "El puerto serie del dispositivo no está abierto. El comando no se ha enviado.",
+            "invalid_command": "El comando ha sido rechazado: 63 caracteres ASCII imprimibles como máximo.",
+            "confirmation_refused": "Otro panel está esperando una confirmación. Su 'y' no se ha enviado."
+        },
+        "paused": "ESPHome ha pausado el puerto (pausa o actualización del firmware): los comandos se descartan."
     }
 }

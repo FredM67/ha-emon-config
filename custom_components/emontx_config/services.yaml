@@ -1,10 +1,15 @@
 send_command:
   name: Send command
-  description: Send a command to an emonTx/emonPi device via ESPHome.
+  description: >-
+    Send a command to an emonTx/emonPi device via ESPHome. A command and the "y"
+    that confirms it only work through this service while the port is still open,
+    that is within 10 seconds of each other or while a panel is open.
   fields:
     command:
       name: Command
-      description: The command to send to the emonTx/emonPi device.
+      description: >-
+        The command to send to the emonTx/emonPi device, 1 to 63 printable ASCII
+        characters.
       required: true
       example: "l"
       selector:

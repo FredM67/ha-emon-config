@@ -28,6 +28,11 @@ EmonVue.component('firmware-tab', {
         };
     },
     computed: {
+        // Names the version once the restarted device has reported it
+        flashCompleteText() {
+            if (!this.flashMessage) return this.t.config.flashComplete;
+            return this.t.config.flashCompleteVersion.replace('{version}', this.flashMessage);
+        },
         effectiveVersion() {
             if (this.advancedFirmwareMode && this.selectedFirmwareVersion) {
                 return this.selectedFirmwareVersion;
@@ -121,7 +126,7 @@ EmonVue.component('firmware-tab', {
                             <strong style="color: #2e7d32;">&#10003; {{ t.config.uartBootloaderReady }}</strong>
                         </div>
                     </template>
-                    <!-- emontx_updater service missing notice -->
+                    <!-- flash_emontx action missing notice -->
                     <div v-if="!flashServiceAvailable"
                          style="background: #fff8e1; border: 1px solid #ffe082; border-radius: 4px; padding: 10px 14px; margin-top: 8px;">
                         <strong style="color: #e65100;">&#9888; {{ t.config.flashServiceMissing }}</strong>
@@ -210,18 +215,22 @@ EmonVue.component('firmware-tab', {
                             <!-- Result of the last flash, until the next one starts -->
                             <div v-if="flashStatus === 'complete' || flashStatus === 'failed'"
                                  :style="{ fontSize: '12px', marginTop: '8px', fontWeight: 'bold', color: flashStatus === 'failed' ? '#e53935' : '#4CAF50' }">
-                                {{ flashStatus === 'failed' ? t.config.flashFailed : t.config.flashComplete }}
+                                {{ flashStatus === 'failed' ? t.config.flashFailed : flashCompleteText }}
                                 <div v-if="flashStatus === 'failed' && flashMessage" style="font-weight: normal;">{{ flashMessage }}</div>
+                            </div>
+                            <div v-else-if="flashStatus === 'unknown'"
+                                 style="font-size: 12px; margin-top: 8px; color: #e65100;">
+                                {{ t.config.flashUnknown }}
                             </div>
                         </div>
                         <div v-else>
                             <div style="margin-bottom: 6px; font-weight: bold;">
-                                {{ t.config.flashingFirmware }} {{ flashProgress }}%
+                                <template v-if="flashStatus === 'started'">{{ t.config.flashStarted }}</template>
+                                <template v-else>{{ t.config.flashingFirmware }} {{ flashProgress }}%</template>
                             </div>
                             <div style="background: #ddd; border-radius: 4px; height: 10px; overflow: hidden; width: 220px;">
                                 <div :style="{ width: flashProgress + '%', background: '#4CAF50', height: '100%', transition: 'width 0.5s' }"></div>
                             </div>
-                            <div v-if="flashMessage" style="font-size: 12px; color: #666; margin-top: 5px;">{{ flashMessage }}</div>
                         </div>
                     </div>
 

@@ -34,8 +34,6 @@
             <span style="position: absolute; right: 15px; top: 50%; transform: translateY(-50%); font-size: 12px; opacity: 0.8;">v{{ integrationVersion }}</span>
         </div>
 
-        <migration-banner :t="t"></migration-banner>
-
         <div class="status-bar">
             <div class="status-item">
                 <div :class="['status-dot', wsConnected ? 'connected' : 'disconnected']"></div>
@@ -56,7 +54,7 @@
                     {{ t.config.updateAvailable }}
                 </a>
                 <span style="margin-left: 12px;" v-if="device.voltage">{{ t.config.voltageLabel }}: <strong>{{ device.voltage }}</strong></span>
-                <span v-if="deviceLocked !== null"
+                <span v-if="deviceLocked !== null && !deviceNotice"
                       :class="['lock-chip', deviceLocked ? 'locked' : 'unlocked']"
                       @click="toggleLock"
                       :title="deviceLocked ? t.lock.chipLockedTooltip : t.lock.chipUnlockedTooltip">
@@ -66,22 +64,26 @@
             <div class="status-item" style="margin-left: auto;">
                 <label style="margin-right: 8px;">{{ t.deviceSelector }}:</label>
                 <select v-model="selectedDevice" @change="switchDevice" style="padding: 5px 10px; border: 1px solid #ddd; border-radius: 4px; background: white;">
-                    <option v-for="dev in availableDevices" :key="dev" :value="dev">{{ dev }}</option>
+                    <option v-for="dev in deviceOptions" :key="dev.name" :value="dev.name">{{ dev.label }}</option>
                 </select>
             </div>
         </div>
 
+        <device-notice v-if="deviceNotice" :t="t" :kind="deviceNotice"></device-notice>
+
+        <!-- Hidden, not removed: the terminal keeps its history -->
+        <div v-show="!deviceNotice">
         <div class="tabs">
-            <div :class="['tab', activeTab === 'config' ? 'active' : '']" @click="activeTab = 'config'" :title="t.tooltips.tabConfig">{{ t.tabs.config }}</div>
-            <div :class="['tab', activeTab === 'accumulators' ? 'active' : '']" @click="activeTab = 'accumulators'" :title="t.tooltips.tabAccumulators">{{ t.tabs.accumulators }}</div>
-            <div :class="['tab', activeTab === 'data' ? 'active' : '']" @click="activeTab = 'data'" :title="t.tooltips.tabLiveData">{{ t.tabs.liveData }}</div>
-            <div :class="['tab', activeTab === 'terminal' ? 'active' : '']" @click="activeTab = 'terminal'" :title="t.tooltips.tabTerminal">{{ t.tabs.terminal }}</div>
-            <div :class="['tab', activeTab === 'firmware' ? 'active' : '']" @click="activeTab = 'firmware'" :title="t.tooltips.tabFirmware">{{ t.tabs.firmware }}</div>
+            <div :class="['tab', visibleTab === 'config' ? 'active' : '']" @click="activeTab = 'config'" :title="t.tooltips.tabConfig">{{ t.tabs.config }}</div>
+            <div :class="['tab', visibleTab === 'accumulators' ? 'active' : '']" @click="activeTab = 'accumulators'" :title="t.tooltips.tabAccumulators">{{ t.tabs.accumulators }}</div>
+            <div :class="['tab', visibleTab === 'data' ? 'active' : '']" @click="activeTab = 'data'" :title="t.tooltips.tabLiveData">{{ t.tabs.liveData }}</div>
+            <div :class="['tab', visibleTab === 'terminal' ? 'active' : '']" @click="activeTab = 'terminal'" :title="t.tooltips.tabTerminal">{{ t.tabs.terminal }}</div>
+            <div v-if="showFirmwareTab" :class="['tab', visibleTab === 'firmware' ? 'active' : '']" @click="activeTab = 'firmware'" :title="t.tooltips.tabFirmware">{{ t.tabs.firmware }}</div>
         </div>
 
         <!-- Device Configuration Tab -->
         <config-tab
-            v-show="activeTab === 'config'"
+            v-show="visibleTab === 'config'"
             :device="device"
             :t="t"
             :emontx-connected="emontxConnected"
@@ -132,7 +134,7 @@
 
         <!-- Serial Terminal Tab -->
         <terminal-tab
-            v-show="activeTab === 'terminal'"
+            v-show="visibleTab === 'terminal'"
             ref="terminal"
             :t="t"
             :lang="lang"
@@ -147,7 +149,8 @@
 
         <!-- Firmware Update Tab -->
         <firmware-tab
-            v-show="activeTab === 'firmware'"
+            v-if="showFirmwareTab"
+            v-show="visibleTab === 'firmware'"
             :t="t"
             :device="device"
             :firmware-check-frequency="firmwareCheckFrequency"
@@ -177,7 +180,7 @@
 
         <!-- Live Data Tab -->
         <live-data-tab
-            v-show="activeTab === 'data'"
+            v-show="visibleTab === 'data'"
             :t="t"
             :device="device"
             :live-data="liveData"
@@ -190,7 +193,7 @@
 
         <!-- Accumulators Tab -->
         <accumulators-tab
-            v-show="activeTab === 'accumulators'"
+            v-show="visibleTab === 'accumulators'"
             :t="t"
             :device="device"
             :live-data="liveData"
@@ -204,6 +207,7 @@
             @show-individual-zero="showIndividualZeroConfirm"
             @show-set-accumulator="showSetAccumulatorConfirm"
         ></accumulators-tab>
+        </div>
 
         <!-- Modals -->
         <individual-zero-modal
@@ -260,7 +264,7 @@
         ></yaml-modal>
 
         <bulk-ct-modal
-            :show="showBulkCtModal"
+            :show="showBulkCtModal && !deviceNotice"
             :t="t"
             :ichannels="device.ichannels"
             :cts-available="ctsAvailable"
@@ -271,7 +275,7 @@
         ></bulk-ct-modal>
 
         <auto-calibration-modal
-            :show="showAutoCalibration"
+            :show="showAutoCalibration && !deviceNotice"
             :t="t"
             :device="device"
             :channel-names="channelNames"
@@ -295,13 +299,14 @@
             'components/modals.js',
             'components/temp-sensors-section.js',
             'components/lock-banner.js',
-            'components/migration-banner.js',
+            'components/device-notice.js',
             'components/config-tab.js',
             'components/terminal-tab.js',
             'components/live-data-tab.js',
             'components/accumulators-tab.js',
             'components/firmware-tab.js',
             'mixins/connection.js',
+            'mixins/devices.js',
             'mixins/data-parser.js',
             'mixins/config-commands.js',
             'mixins/yaml-generator.js',
@@ -312,9 +317,9 @@
 
     <script>
         const app = Vue.createApp({
-            mixins: [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
+            mixins: [ConnectionMixin, DevicesMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data() { return {
-                integrationVersion: '1.10.1',
+                integrationVersion: '2.0.0-beta.1',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,
@@ -326,8 +331,9 @@
                 liveData: {},
                 ctsAvailable: [200, 100, 50, 25, 20],
                 // Device selection
-                selectedDevice: localStorage.getItem('emontx_selected_device') || 'emontx6',
-                availableDevices: [],
+                selectedDevice: localStorage.getItem('emontx_selected_device') || '',  // '' = nothing stored
+                devices: [],           // as returned by emontx_config/list_devices
+                devicesLoaded: false,
                 // Zero energy confirmation
                 showZeroConfirm: false,
                 // Reboot confirmation
@@ -433,7 +439,6 @@
                 ws: null,
                 wsMessageId: 1,
                 deviceName: '',
-                servicesRequestId: null,
                 // Channel names per device (stored in HA config entry)
                 // Structure: { "device_name": { ct: {}, voltage: {}, opa: {}, temp: {} }, ... }
                 allChannelNames: {},
@@ -473,7 +478,7 @@
                 flashServiceAvailable() {
                     if (!this.hass || !this.hass.services || !this.deviceName) return false;
                     const esphomeServices = this.hass.services.esphome || {};
-                    return !!(esphomeServices[this.deviceName + '_flash_emontx6']);
+                    return !!(esphomeServices[this.deviceName + '_flash_emontx']);
                 },
                 voltageChannelCount() {
                     if (this.device.hardware === 'emonPi3') {
@@ -571,6 +576,9 @@
                 this.populateChannels(6);
                 this.discoverDevices();
                 this.initHassConnection();
+                // The subscription is on Home Assistant's own connection, which outlives
+                // this iframe: leave it, or the serial port would stay open
+                window.addEventListener('pagehide', () => this.leavePage());
                 this.loadFirmwareSettings();
             },
             methods: {
@@ -619,65 +627,7 @@
                     }
                 },
 
-                // Device discovery and selection
-                async discoverDevices() {
-                    try {
-                        if (!this.hass) {
-                            setTimeout(() => this.discoverDevices(), 500);
-                            return;
-                        }
-
-                        const services = await this.hass.callWS({ type: 'get_services' });
-                        const esphomeServices = services.esphome || {};
-
-                        const devices = [];
-                        for (const serviceName in esphomeServices) {
-                            if (serviceName.endsWith('_send_command')) {
-                                const deviceName = serviceName.replace('_send_command', '');
-                                devices.push(deviceName);
-                            }
-                        }
-
-                        if (devices.length > 0) {
-                            this.availableDevices = devices;
-                            if (!devices.includes(this.selectedDevice)) {
-                                // The stored/default device does not exist: switch to the first one
-                                // found, and connect to it (choosing it again in the dropdown fires
-                                // no @change, so the user could not do it themselves)
-                                this.selectedDevice = devices[0];
-                                this.switchDevice();
-                            }
-                        } else {
-                            this.availableDevices = [this.selectedDevice];
-                        }
-                    } catch (e) {
-                        console.error('Error discovering devices:', e);
-                        this.availableDevices = [this.selectedDevice];
-                    }
-                },
-
-                switchDevice() {
-                    localStorage.setItem('emontx_selected_device', this.selectedDevice);
-                    this.deviceName = this.selectedDevice;
-                    this.configReceived = false;
-                    this.upgradeRequired = false;
-                    this.noResponse = false;
-                    this.originalDevice = null;
-                    this.emontxConnected = false;
-                    this.liveData = {};
-                    this.hasUnsavedChanges = false;
-                    this.deviceLocked = null;
-                    // The result of the last flash belongs to the previous device
-                    if (!this.flashingFirmware) {
-                        this.flashStatus = null;
-                        this.flashMessage = '';
-                    }
-                    this.updateChannelNamesForDevice();
-                    this.log(`Switched to device: ${this.selectedDevice}`, 'info');
-                    this.getDeviceInfo();
-                },
-
-                // Methods from mixins are loaded via: ConnectionMixin, DataParserMixin,
+                // Methods from mixins are loaded via: ConnectionMixin, DevicesMixin, DataParserMixin,
                 // ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin
 
                 // Logging

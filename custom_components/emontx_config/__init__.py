@@ -1,7 +1,8 @@
 """emonPi/Tx Configuration integration for Home Assistant.
 
 This integration provides a web-based configuration interface for OpenEnergyMonitor
-emonTx devices connected via an ESP32 serial bridge running ESPHome.
+emonTx devices, through the serial port an ESP32 running ESPHome gives Home
+Assistant.
 """
 from __future__ import annotations
 
@@ -13,13 +14,21 @@ from homeassistant.components import frontend, websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 import voluptuous as vol
 
-from .const import DOMAIN, EVENT_EMONTX_RAW, ISSUE_V2_MIGRATION, MIGRATION_URL
+from . import websocket
+from .const import DOMAIN
+from .port import (
+    INVALID_COMMAND,
+    SERVICE_SUBSCRIBER,
+    PortManager,
+    is_valid_command,
+)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -29,9 +38,10 @@ CONF_FIRMWARE_SETTINGS = "firmware_settings"
 
 # Flags to track if commands/services have been registered
 WEBSOCKET_REGISTERED = "websocket_registered"
-SERVICE_REGISTERED = "service_registered"
 STATIC_REGISTERED = "static_registered"
-FLAGS = (WEBSOCKET_REGISTERED, SERVICE_REGISTERED, STATIC_REGISTERED)
+
+# How long a service call waits for the port to open, in seconds
+PORT_OPEN_TIMEOUT = 10
 
 MAX_NAME_LENGTH = 100
 MAX_URL_LENGTH = 500
@@ -55,11 +65,19 @@ FIRMWARE_SETTINGS_SCHEMA = vol.Schema(
     extra=vol.REMOVE_EXTRA,
 )
 
+
+def _command(value: str) -> str:
+    """Refuse, before the port is opened, a command that cannot be sent."""
+    if not is_valid_command(value):
+        raise vol.Invalid(INVALID_COMMAND)
+    return value
+
+
 SEND_COMMAND_SCHEMA = vol.Schema(
     {
-        # ESPHome device name as used in its service names (esphome.<device>_send_command)
+        # ESPHome device name as used in its action names: "emontx6_old"
         vol.Required("device"): vol.All(cv.string, vol.Match(r"^[a-z0-9_]+$")),
-        vol.Required("command"): vol.All(cv.string, vol.Length(min=1, max=200)),
+        vol.Required("command"): vol.All(cv.string, _command),
     }
 )
 
@@ -85,61 +103,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         websocket_api.async_register_command(hass, websocket_save_channel_names)
         websocket_api.async_register_command(hass, websocket_get_firmware_settings)
         websocket_api.async_register_command(hass, websocket_save_firmware_settings)
+        websocket.async_register(hass)
         hass.data[DOMAIN][WEBSOCKET_REGISTERED] = True
 
-    # Store entry data
-    hass.data[DOMAIN][entry.entry_id] = {
-        "last_data": None,
-    }
+    # Kept if already there, so that another way to open ports can be put in place
+    if "ports" not in hass.data[DOMAIN]:
+        hass.data[DOMAIN]["ports"] = PortManager(hass)
 
     # Register the frontend panel
     await _async_register_panel(hass, entry)
 
-    # Version 2.0 drops the emontx_ha_bridge and emontx_updater components: tell the
-    # user in Settings > System > Repairs too, where it is seen without opening the panel
-    ir.async_create_issue(
-        hass,
-        DOMAIN,
-        ISSUE_V2_MIGRATION,
-        is_fixable=False,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key=ISSUE_V2_MIGRATION,
-        learn_more_url=MIGRATION_URL,
+    # The repair issue by which 1.x versions announced this version
+    ir.async_delete_issue(hass, DOMAIN, "v2_migration")
+
+    async def send_command(call: ServiceCall) -> None:
+        """Send a command to the emonTx through its serial port."""
+        command = call.data["command"]
+        device = call.data["device"]
+
+        session = await websocket.async_ready_session(hass, device)
+        if session is None:
+            raise ServiceValidationError(f"{device} has no serial port that is ready")
+
+        unsubscribe = session.async_subscribe(SERVICE_SUBSCRIBER, lambda _: None)
+        try:
+            await session.async_wait_connected(PORT_OPEN_TIMEOUT)
+            await session.async_send(SERVICE_SUBSCRIBER, command)
+        finally:
+            unsubscribe()
+        _LOGGER.debug("Sent command to %s: %s", device, command)
+
+    # Admin only: it can send any serial command (reset, unlock...) to the device
+    async_register_admin_service(
+        hass, DOMAIN, "send_command", send_command, schema=SEND_COMMAND_SCHEMA
     )
-
-    # Set up event listener for emonTx data
-    @callback
-    def handle_emontx_data(event):
-        """Handle emonTx data events from ESPHome."""
-        hass.data[DOMAIN][entry.entry_id]["last_data"] = event.data
-        _LOGGER.debug("Received emonTx data: %s", event.data)
-
-    # Listen for ESPHome events
-    entry.async_on_unload(
-        hass.bus.async_listen(EVENT_EMONTX_RAW, handle_emontx_data)
-    )
-
-    # Register service to send commands (only once)
-    if not hass.data[DOMAIN].get(SERVICE_REGISTERED):
-        async def send_command(call: ServiceCall) -> None:
-            """Send a command to the emonTx via ESPHome."""
-            command = call.data["command"]
-            device = call.data["device"]
-
-            # Call the ESPHome service
-            await hass.services.async_call(
-                "esphome",
-                f"{device}_send_command",
-                {"command": command},
-                blocking=True,
-            )
-            _LOGGER.debug("Sent command to %s: %s", device, command)
-
-        # Admin only: it can send any serial command (reset, unlock...) to the device
-        async_register_admin_service(
-            hass, DOMAIN, "send_command", send_command, schema=SEND_COMMAND_SCHEMA
-        )
-        hass.data[DOMAIN][SERVICE_REGISTERED] = True
 
     return True
 
@@ -149,20 +146,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Remove the frontend panel
     frontend.async_remove_panel(hass, "emontx-config")
 
-    ir.async_delete_issue(hass, DOMAIN, ISSUE_V2_MIGRATION)
+    hass.services.async_remove(DOMAIN, "send_command")
 
-    # Remove stored data for this entry
-    hass.data[DOMAIN].pop(entry.entry_id, None)
-
-    # Check if this was the last entry
-    remaining_entries = [
-        eid for eid in hass.data[DOMAIN]
-        if eid not in FLAGS
-    ]
-    if not remaining_entries:
-        # Unregister service when last entry is removed
-        hass.services.async_remove(DOMAIN, "send_command")
-        hass.data[DOMAIN][SERVICE_REGISTERED] = False
+    if manager := hass.data[DOMAIN].pop("ports", None):
+        await manager.async_close()
 
     return True
 

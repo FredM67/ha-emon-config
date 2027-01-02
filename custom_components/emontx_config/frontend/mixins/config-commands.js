@@ -69,17 +69,22 @@ const ConfigCommandsMixin = {
         transmit(cmd) {
             this.log('TX: ' + cmd, 'sent');
 
-            if (this.hass && this.hass.callService) {
-                this.hass.callService('esphome', this.deviceName + '_send_command', { command: cmd });
+            const message = { type: 'emontx_config/send_command', device: this.deviceName, command: cmd };
+            if (this.hass && this.hass.callWS) {
+                this.hass.callWS(message).catch((err) => this.logSendError(err));
             } else if (this.ws) {
-                this.ws.send(JSON.stringify({
-                    id: this.wsMessageId++,
-                    type: 'call_service',
-                    domain: 'esphome',
-                    service: this.deviceName + '_send_command',
-                    service_data: { command: cmd }
-                }));
+                const id = this.wsMessageId++;
+                // Remembered to tell its result apart in handleWsResult
+                (this._commandIds || (this._commandIds = new Set())).add(id);
+                this.ws.send(JSON.stringify({ id: id, ...message }));
             }
+        },
+
+        // A command was refused: err has a code and a message. On a lost connection
+        // the library rejects with the whole result message, which holds them in error
+        logSendError(err) {
+            const e = err?.error || err;
+            this.log(this.t.port?.errors?.[e.code] || e.message || String(e.code), 'error');
         },
 
         // Configuration methods

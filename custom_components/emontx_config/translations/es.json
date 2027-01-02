@@ -3,34 +3,8 @@
     "step": {
       "user": {
         "title": "Configuración emonPi/Tx",
-        "description": "Configure la integración del puente serie emonTx. Seleccione el dispositivo ESPHome conectado a su emonTx.",
-        "data": {
-          "esphome_device": "Nombre del dispositivo ESPHome"
-        }
+        "description": "El panel encuentra su emonPi/Tx por sí mismo: no hay nada que configurar."
       }
-    },
-    "error": {
-      "cannot_connect": "No se pudo conectar al dispositivo ESPHome",
-      "unknown": "Error inesperado"
-    },
-    "abort": {
-      "already_configured": "La configuración emonPi/Tx ya está realizada"
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Opciones de configuración emonPi/Tx",
-        "data": {
-          "esphome_device": "Nombre del dispositivo ESPHome"
-        }
-      }
-    }
-  },
-  "issues": {
-    "v2_migration": {
-      "title": "emonPi/Tx Configuration 2.0 necesitará una nueva configuración de ESPHome",
-      "description": "La versión 2.0 del panel emonPi/Tx Configuration dejará de funcionar con los componentes de ESPHome **`emontx_ha_bridge`** y **`emontx_updater`**.\n\nAntes de actualizar el panel a la 2.0, el dispositivo ESPHome conectado a su emonPi/Tx deberá flashearse de nuevo con una nueva configuración. Si no lo hace, el panel dejará de funcionar con ese dispositivo.\n\nNo hay nada que hacer hoy: la versión instalada sigue funcionando. Los pasos de migración están en el enlace de abajo."
     }
   }
 }

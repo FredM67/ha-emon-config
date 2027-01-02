@@ -25,6 +25,12 @@ grep -h '"version"' custom_components/emontx_config/manifest.json
 grep -h 'integrationVersion:' custom_components/emontx_config/frontend/panel.html
 ```
 
+Also bump the ESPHome package reference `@vX.Y.Z` (with `-beta.N` for a pre-release) in `README.md`, `MIGRATION.md` and the headers of `esphome/emontx.yaml` and `esphome/emontx-legacy.yaml`, so that a copied block installs this release. This must show only the new version:
+
+```bash
+grep -hoE 'emontx(-legacy)?\.yaml@v[0-9a-z.-]*[0-9]' README.md MIGRATION.md esphome/*.yaml
+```
+
 ## 3. Release notes
 
 Written for users, not developers: `###` subsections like `### Fix: ...`, `### New: ...`, `### Documentation`, one bullet per visible change. Say when a change does not touch the integration itself. Credit outside contributors: `Thanks to @login (#PR)`.

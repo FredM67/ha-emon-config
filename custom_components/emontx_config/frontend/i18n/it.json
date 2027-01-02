@@ -104,10 +104,13 @@
         "firmwareDirectUrlOverride": "Selettore versione disabilitato — verrà usato l'URL diretto",
         "firmwareDirectUrlActive": "URL diretta",
         "flashingFirmware": "Flashing...",
+        "flashStarted": "In attesa che il dispositivo avvii il flash...",
         "flashComplete": "Flash complete — device is rebooting",
+        "flashCompleteVersion": "Flash completato — il dispositivo ora esegue {version}",
         "flashFailed": "Flash failed — check ESPHome logs",
+        "flashUnknown": "Il flash è terminato, ma questa versione di ESPHome non ne comunica il risultato. Controllare la versione del firmware mostrata sopra o il log di ESPHome.",
         "flashServiceMissing": "Servizio flash OTA non disponibile",
-        "flashServiceMissingNote": "Il componente emontx_updater non è caricato su questo dispositivo ESPHome. Aggiungere emontx_updater (e http_request) alla propria configurazione ESPHome e riprogrammare il dispositivo via USB per abilitare gli aggiornamenti OTA.",
+        "flashServiceMissingNote": "L'azione flash_emontx non è disponibile su questo dispositivo ESPHome. Aggiungere il pacchetto emontx di questa integrazione (esphome/emontx.yaml) alla configurazione ESPHome e installarla sul dispositivo per abilitare gli aggiornamenti OTA.",
         "uartBootloaderTitle": "Configurazione USB una tantum richiesta (emonTx6 / emonPi3)",
         "uartBootloaderNote": "Il flash OTA richiede il bootloader UART SAM-BA. Se è il primo flash OTA, collegare il dispositivo via USB, copiare change-bootloader-uart.uf2 dalla versione emon32-fw sull'unità EMONBOOT, poi espellere. Questa operazione va eseguita una sola volta.",
         "uartBootloaderDocLink": "Istruzioni passo passo: Cambiare il bootloader (documentazione OpenEnergyMonitor)",
@@ -253,10 +256,19 @@
         "confirm": "Sì, Riavvia",
         "cancel": "Annulla"
     },
-    "migration": {
-        "title": "La versione 2.0 richiederà una nuova configurazione ESPHome.",
-        "message": "Dalla versione 2.0 questo pannello non funziona più con i componenti ESPHome emontx_ha_bridge ed emontx_updater. Il dispositivo ESPHome collegato al tuo emonPi/Tx dovrà essere riflashato con una nuova configurazione prima di aggiornare il pannello. Oggi non c'è nulla da fare: questa versione continua a funzionare.",
-        "link": "Leggi i passaggi di migrazione"
+    "deviceNotice": {
+        "oldConfigTitle": "Questo dispositivo usa ancora la configurazione 1.x.",
+        "oldConfigMessage": "La versione 2 del pannello richiede la nuova configurazione ESPHome, con la porta seriale emontx. Il dispositivo deve essere riflashato con questa prima di poter usare il pannello.",
+        "oldConfigLink": "Leggi i passaggi di migrazione",
+        "offlineTitle": "Il dispositivo non è connesso a Home Assistant.",
+        "offlineMessage": "Il pannello riprende da solo appena il dispositivo torna disponibile.",
+        "noneTitle": "Nessun dispositivo con una porta seriale emontx trovato.",
+        "noneMessage": "O il dispositivo ESPHome non è connesso a Home Assistant, oppure non è ancora configurato per il pannello.",
+        "noneLink": "Leggi le istruzioni di installazione",
+        "states": {
+            "offline": "non in linea",
+            "old_config": "vecchia configurazione"
+        }
     },
     "lock": {
         "locked": "Bloccato",
@@ -366,5 +378,13 @@
         "btnImportNames": "Importa i nomi dei canali da file JSON",
         "btnApplyChanges": "Invia le modifiche in sospeso al dispositivo",
         "btnDiscardChanges": "Annulla le modifiche in sospeso"
+    },
+    "port": {
+        "errors": {
+            "not_open": "La porta seriale del dispositivo non è aperta. Il comando non è stato inviato.",
+            "invalid_command": "Il comando è stato rifiutato: al massimo 63 caratteri ASCII stampabili.",
+            "confirmation_refused": "Un altro pannello è in attesa di una conferma. La sua 'y' non è stata inviata."
+        },
+        "paused": "La porta è sospesa da ESPHome (pausa o aggiornamento del firmware): i comandi vengono scartati."
     }
 }

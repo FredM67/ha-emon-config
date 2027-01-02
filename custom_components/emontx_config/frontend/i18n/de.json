@@ -104,10 +104,13 @@
         "firmwareDirectUrlOverride": "Versionsauswahl deaktiviert — direkte URL wird verwendet",
         "firmwareDirectUrlActive": "Direkte URL",
         "flashingFirmware": "Flashing...",
+        "flashStarted": "Warten, bis das Gerät den Flash-Vorgang startet...",
         "flashComplete": "Flash complete — device is rebooting",
+        "flashCompleteVersion": "Flash abgeschlossen — das Gerät läuft jetzt mit {version}",
         "flashFailed": "Flash failed — check ESPHome logs",
+        "flashUnknown": "Der Flash-Vorgang ist beendet, aber diese ESPHome-Version meldet das Ergebnis nicht. Prüfen Sie die oben angezeigte Firmware-Version oder das ESPHome-Protokoll.",
         "flashServiceMissing": "OTA-Flash-Dienst nicht verfügbar",
-        "flashServiceMissingNote": "Die Komponente emontx_updater ist auf diesem ESPHome-Gerät nicht geladen. Fügen Sie emontx_updater (und http_request) zu Ihrer ESPHome-Konfiguration hinzu und flashen Sie das Gerät erneut per USB, um OTA-Firmware-Updates zu aktivieren.",
+        "flashServiceMissingNote": "Die Aktion flash_emontx ist auf diesem ESPHome-Gerät nicht verfügbar. Fügen Sie das emontx-Paket dieser Integration (esphome/emontx.yaml) zu Ihrer ESPHome-Konfiguration hinzu und installieren Sie diese auf dem Gerät, um OTA-Firmware-Updates zu aktivieren.",
         "uartBootloaderTitle": "Einmalige USB-Einrichtung erforderlich (emonTx6 / emonPi3)",
         "uartBootloaderNote": "OTA-Flash erfordert den UART SAM-BA Bootloader. Beim ersten OTA-Flash: Gerät per USB verbinden, change-bootloader-uart.uf2 aus dem emon32-fw-Release auf das EMONBOOT-Laufwerk kopieren, dann auswerfen. Dies muss nur einmal durchgeführt werden.",
         "uartBootloaderDocLink": "Schritt-für-Schritt-Anleitung: Bootloader wechseln (OpenEnergyMonitor-Dokumentation)",
@@ -253,10 +256,19 @@
         "confirm": "Ja, Neu starten",
         "cancel": "Abbrechen"
     },
-    "migration": {
-        "title": "Version 2.0 benötigt eine neue ESPHome-Konfiguration.",
-        "message": "Ab Version 2.0 funktioniert dieses Panel nicht mehr mit den ESPHome-Komponenten emontx_ha_bridge und emontx_updater. Das mit Ihrem emonPi/Tx verbundene ESPHome-Gerät muss mit einer neuen Konfiguration neu geflasht werden, bevor Sie das Panel aktualisieren. Heute ist nichts zu tun: Diese Version funktioniert weiterhin.",
-        "link": "Migrationsschritte lesen"
+    "deviceNotice": {
+        "oldConfigTitle": "Dieses Gerät läuft noch mit der 1.x-Konfiguration.",
+        "oldConfigMessage": "Version 2 des Panels benötigt die neue ESPHome-Konfiguration mit der seriellen Schnittstelle emontx. Das Gerät muss damit neu geflasht werden, bevor das Panel genutzt werden kann.",
+        "oldConfigLink": "Migrationsschritte lesen",
+        "offlineTitle": "Das Gerät ist nicht mit Home Assistant verbunden.",
+        "offlineMessage": "Das Panel macht von selbst weiter, sobald das Gerät wieder da ist.",
+        "noneTitle": "Kein Gerät mit einer seriellen Schnittstelle emontx gefunden.",
+        "noneMessage": "Entweder ist das ESPHome-Gerät nicht mit Home Assistant verbunden, oder es ist noch nicht für das Panel konfiguriert.",
+        "noneLink": "Einrichtungsanleitung lesen",
+        "states": {
+            "offline": "offline",
+            "old_config": "alte Konfiguration"
+        }
     },
     "lock": {
         "locked": "Gesperrt",
@@ -366,5 +378,13 @@
         "btnImportNames": "Kanalnamen aus JSON-Datei importieren",
         "btnApplyChanges": "Ausstehende Änderungen an Gerät senden",
         "btnDiscardChanges": "Ausstehende Änderungen verwerfen"
+    },
+    "port": {
+        "errors": {
+            "not_open": "Der serielle Port des Geräts ist nicht geöffnet. Der Befehl wurde nicht gesendet.",
+            "invalid_command": "Der Befehl wurde abgelehnt: höchstens 63 druckbare ASCII-Zeichen.",
+            "confirmation_refused": "Ein anderes Panel wartet auf eine Bestätigung. Ihr 'y' wurde nicht gesendet."
+        },
+        "paused": "Der Port ist von ESPHome angehalten (Pause oder Firmware-Aktualisierung): Befehle werden verworfen."
     }
 }

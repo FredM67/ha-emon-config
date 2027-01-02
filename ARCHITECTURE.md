@@ -5,7 +5,7 @@ This document describes the technical architecture of the emonPi/Tx Configuratio
 ## Overview
 
 The integration consists of two main parts:
-1. **Backend (Python)**: Home Assistant integration that registers the panel, handles WebSocket communication, and manages configuration storage
+1. **Backend (Python)**: Home Assistant integration that registers the panel, opens the serial port of the device, and manages configuration storage
 2. **Frontend (Vue.js)**: Single-page application displayed in an iframe that provides the user interface
 
 ## Communication Flow
@@ -13,17 +13,18 @@ The integration consists of two main parts:
 ```mermaid
 flowchart TB
     A[Frontend - Vue.js] <--> B[Home Assistant - WebSocket]
-    B <--> C[ESPHome Component]
-    C <--> D[emonPi/Tx - Serial]
+    B <--> C[emontx_config - port session]
+    C <-->|serialx, esphome-hass:// URL| D[ESPHome - serial proxy]
+    D <--> E[ESPHome - emontx hub, shared_uart]
+    E <-->|UART| F[emonPi/Tx]
 ```
 
 Commands flow down, responses flow back up.
 
-1. User interacts with the Vue.js frontend
-2. Frontend sends commands via Home Assistant WebSocket API
-3. Home Assistant calls ESPHome services
-4. ESPHome component sends commands to emonPi/Tx via UART
-5. Responses flow back through the same chain via events
+1. The panel subscribes to the port of the selected device
+2. The backend opens the port while at least one panel (or a service call) needs it
+3. A command is written to the port and reaches the emonPi/Tx through ESPHome
+4. Every line of the emonPi/Tx is sent to each subscribed panel
 
 ## Project Structure
 
@@ -31,9 +32,12 @@ Commands flow down, responses flow back up.
 ha-emon-config/
 ├── custom_components/
 │   └── emontx_config/
-│       ├── __init__.py          # Integration setup, WebSocket handlers
+│       ├── __init__.py          # Integration setup, service, settings commands
+│       ├── port.py              # Shared serial port sessions
+│       ├── devices.py           # Device discovery and state
+│       ├── websocket.py         # Device list, port subscription, send command
 │       ├── config_flow.py       # Configuration flow for setup wizard
-│       ├── const.py             # Constants (domain, event names)
+│       ├── const.py             # Constants (domain, port name)
 │       ├── manifest.json        # Integration metadata
 │       ├── services.yaml        # Service definitions
 │       ├── strings.json         # Config flow strings (reference)
@@ -55,9 +59,12 @@ ha-emon-config/
 │           │   ├── accumulators-tab.js
 │           │   ├── firmware-tab.js
 │           │   ├── temp-sensors-section.js
-│           │   └── modals.js
+│           │   ├── modals.js
+│           │   ├── lock-banner.js
+│           │   └── device-notice.js
 │           ├── mixins/          # Vue mixins (shared logic)
 │           │   ├── connection.js
+│           │   ├── devices.js
 │           │   ├── data-parser.js
 │           │   ├── config-commands.js
 │           │   ├── yaml-generator.js
@@ -69,6 +76,9 @@ ha-emon-config/
 │               ├── de.json
 │               ├── it.json
 │               └── es.json
+├── esphome/                     # ESPHome packages
+│   ├── emontx.yaml              # emonTx6 / emonPi3
+│   └── emontx-legacy.yaml       # emonTx4 / emonTx5 / emonPi2
 ├── hacs.json                    # HACS configuration
 ├── ARCHITECTURE.md              # This document
 └── README.md                    # User documentation
@@ -78,37 +88,44 @@ ha-emon-config/
 
 ### `__init__.py`
 
-The main integration file handles:
-
 - **Panel Registration**: Registers an iframe panel in Home Assistant's sidebar
 - **Static File Serving**: Serves frontend files from `/emontx_config_static/`
-- **WebSocket Commands**: Two custom WebSocket endpoints for channel names:
-  - `emontx_config/get_channel_names`: Retrieve stored channel names
-  - `emontx_config/save_channel_names`: Persist channel names to config entry
-- **Event Listening**: Listens for `esphome.emontx_raw` events from ESPHome
-- **Service Registration**: Registers `emontx_config.send_command` service
+- **WebSocket Commands**: `emontx_config/get_channel_names` / `save_channel_names` and `get_firmware_settings` / `save_firmware_settings`, stored in the config entry
+- **Service Registration**: The admin service `emontx_config.send_command`, which goes through the port session
+
+### `port.py`
+
+`PortManager` keeps one `PortSession` per port. A session opens the port (115200 baud) when the first subscriber arrives, closes it 10 seconds after the last one leaves, reopens a lost port every 5 seconds, cuts the stream into lines and checks commands (63 printable ASCII characters at most, and the guard on `y` confirmations).
+
+### `devices.py`
+
+Lists the ESPHome devices with a serial port named `emontx`, plus those seen before (`offline`) and those with the 1.x action (`old_config`), and finds their firmware update entity.
+
+### `websocket.py`
+
+Admin-only commands:
+
+| Command | Description |
+|---|---|
+| `emontx_config/list_devices` | The devices and their state |
+| `emontx_config/subscribe_port` | `status` and `line` messages of a device's port, and `update` messages from its update entity |
+| `emontx_config/send_command` | Writes a command to a port the connection is subscribed to |
 
 ### `config_flow.py`
 
-Implements the Home Assistant config flow for initial setup:
-- Discovers available ESPHome devices with `_send_command` services
-- Allows user to select which device to configure
-- Creates the config entry
+Creates the single config entry. The panel finds the devices itself.
 
 ### `const.py`
 
-Defines constants:
-- `DOMAIN`: `"emontx_config"`
-- `EVENT_EMONTX_RAW`: `"esphome.emontx_raw"`
-- `CONF_ESPHOME_DEVICE`: Configuration key for device name
+`DOMAIN`, `SERVICE_SEND_COMMAND`, `PORT_NAME`, `CONF_KNOWN_DEVICES`.
 
 ## Frontend Architecture
 
-The frontend is a Vue.js 2.x application loaded in an iframe. It communicates with Home Assistant via the WebSocket API.
+The frontend is a Vue.js 3 application loaded in an iframe. It communicates with Home Assistant via the WebSocket API.
 
 ### Entry Point: `panel.html`
 
-- Loads Vue.js from CDN
+- Loads Vue.js from `frontend/vendor/` (no CDN)
 - Loads all components, mixins, and styles
 - Initializes the main Vue instance with:
   - Data properties for device state, UI state, translations
@@ -124,6 +141,9 @@ The frontend is a Vue.js 2.x application loaded in an iframe. It communicates wi
 | `live-data-tab.js` | Real-time display of sensor values |
 | `accumulators-tab.js` | Energy and pulse accumulator management |
 | `firmware-tab.js` | Firmware update UI (version check, OTA flash) |
+| `temp-sensors-section.js` | DS18B20 slot assignment |
+| `lock-banner.js` | Warning while the device is locked |
+| `device-notice.js` | Shown instead of the tabs while the device cannot be used (old configuration, offline, none found) |
 | `modals.js` | Modal dialogs (zero confirmation, RF power warning, bulk CT settings, YAML generator) |
 
 ### Mixins (`mixins/`)
@@ -132,12 +152,13 @@ Mixins extract reusable logic from the main Vue instance:
 
 | File | Description |
 |------|-------------|
-| `connection.js` | WebSocket connection to Home Assistant, event handling |
+| `connection.js` | Connection to Home Assistant and port subscription |
+| `devices.js` | Device list, selected device and its notice |
 | `data-parser.js` | Parsing device responses (config data, live data) |
 | `config-commands.js` | Methods for sending configuration commands to device |
 | `yaml-generator.js` | ESPHome YAML configuration generation |
 | `channel-names.js` | Channel name management (load, save, export, import) |
-| `firmware-update.js` | Firmware update checking from GitHub releases |
+| `firmware-update.js` | Release check on GitHub and the OTA flash |
 
 ### Internationalization (`i18n/`)
 
@@ -155,25 +176,32 @@ Language is auto-detected from Home Assistant settings.
 ### Sending Commands to Device
 
 ```javascript
-// Frontend (Vue.js)
-this.hass.callService('esphome', 'devicename_send_command', { command: 'l' });
+// Frontend (Vue.js), through the command queue
+this.sendCommand('l', { expect: 'list-end' });
 
-// ESPHome component adds CR+LF and sends via UART
-// emonPi/Tx processes command and responds
+// which ends in
+this.hass.callWS({ type: 'emontx_config/send_command', device: 'emonwifi', command: 'l' });
+
+// The port session writes the command followed by LF
 ```
 
 ### Receiving Data from Device
 
 ```javascript
-// ESPHome fires event with serial data
-hass.bus.async_fire('esphome.emontx_raw', { data: '...' });
+this.hass.connection.subscribeMessage(callback,
+    { type: 'emontx_config/subscribe_port', device: 'emonwifi' }, { resubscribe: false });
 
-// Frontend listens via WebSocket subscription
-this.hass.subscribeEvents(callback, 'esphome.emontx_raw');
-
-// data-parser.js mixin parses the response
-this.parseDeviceData(eventData);
+// Messages:
+{ type: 'status', connected: true, reason: null }   // or 'unavailable', 'lost', 'closed'
+{ type: 'line', line: 'MSG:1,V1:240.5,...' }
+{ type: 'update', in_progress: false, percentage: null, installed_version: '...' }
 ```
+
+`data-parser.js` parses the lines: live data, the multi-line answer to `l`, the version, and acknowledgments.
+
+### Firmware Flash
+
+The panel calls `esphome.<device>_flash_emontx` with `{url, firmware_sha256: ''}`. The `emontx` update platform downloads and flashes the file; its update entity gives the progress, and a line on the port the result (`ESPHome: firmware update done` or `ESPHome: firmware update failed: <reason>`).
 
 ### Channel Names Storage
 
@@ -230,81 +258,26 @@ entry.options = {
 
 ## Dependencies
 
-- **Home Assistant**: 2023.1.0+
-- **ESPHome**: With built-in `emontx` component and `emontx_ha_bridge` external component from the [`emontx-ha-bridge`](https://github.com/FredM67/esphome/tree/emontx-ha-bridge) branch
-- **Vue.js**: 2.7.14 (loaded from CDN)
+- **Home Assistant**: 2026.12.0+, with the `esphome`, `http` and `usb` integrations
+- **ESPHome**: 2027.1.0-dev or later, with one of the packages in `esphome/`
+- **Vue.js**: 3, shipped in `frontend/vendor/`
 
 ## Build & Development
 
-No build step required - the frontend uses vanilla Vue.js loaded from CDN. To develop:
+No build step required. To develop:
 
 1. Clone the repository
 2. Copy `custom_components/emontx_config` to your HA `config/custom_components/`
 3. Restart Home Assistant
 4. Edit files and hard-refresh browser (Ctrl+Shift+R) to see changes
 
-Frontend files are served with `cache_headers=False` for easier development.
+Frontend files are served with `cache_headers=False` for easier development. Tests: `pytest` and `python scripts/check_i18n.py`.
 
-## ESPHome Component Details
+## ESPHome Side
 
-The ESPHome side uses two components working together: the standard `emontx` hub (merged into ESPHome mainline) and the `emontx_ha_bridge` companion component (external, from the fork).
+Both packages configure the `emontx` hub with `shared_uart`, and a `serial_proxy` named `emontx` on it. The hub stays the only user of the real UART, so sensors keep updating while the port is open. `emontx.yaml` adds `http_request`, the `emontx` update platform and the `flash_emontx` action.
 
-### `emontx` (standard ESPHome component)
-
-The built-in `emontx` component acts as a UART hub that reads serial data from the emonPi/Tx device.
-
-```yaml
-emontx:
-```
-
-It provides `on_data` and `on_json` automation triggers for local use and exposes `emontx.send_command` for sending commands via UART.
-
-### `emontx_ha_bridge` (external component)
-
-The `emontx_ha_bridge` component bridges the `emontx` hub to Home Assistant via the native API.
-
-```yaml
-emontx_ha_bridge:
-```
-
-When configured, it:
-
-1. **Registers a service**: `esphome.<device_name>_send_command`
-   - Accepts a `command` parameter (string)
-   - Automatically appends LF to commands (required by emonTx firmware)
-   - Delegates to `emontx.send_command` which writes to UART
-
-2. **Fires events**: `esphome.emontx_raw`
-   - Triggered for every raw line received from the emonPi/Tx serial port
-   - Event data contains the raw serial line
-
-3. **Fires events**: `esphome.emontx_json`
-   - Triggered for every successfully parsed JSON frame
-   - Event data contains the JSON string
-
-Both `homeassistant_services: true` and `custom_services: true` must be set in the `api:` section.
-
-### Event Data Format
-
-```javascript
-// esphome.emontx_raw — fired for every raw serial line
-{
-  "device_id": "emonwifi",   // ESPHome device name
-  "line": "V1=240.5,P1=1500,P2=200,E1=12345,E2=6789,T1=21.5,MSG=42"
-}
-
-// esphome.emontx_json — fired for every parsed JSON frame
-{
-  "device_id": "emonwifi",
-  "data": "{\"V1\":240.5,\"P1\":1500,...}"
-}
-```
-
-The frontend parses different response types from `emontx_raw` events:
-- **Live data**: Comma-separated values (V, P, E, T, pulse, MSG)
-- **Config response**: Multi-line output from `l` command
-- **Version info**: Response from `v` command
-- **Acknowledgments**: `k+` (success) or `k?` (failure) after config commands
+The `emontx` component with `shared_uart` is not in ESPHome yet: the packages load it from the `emontx-shared-uart` branch of `FredM67/esphome` until the pull request is merged (temporary).
 
 ## State Management
 
@@ -414,10 +387,7 @@ tail -f config/home-assistant.log | grep emontx
 
 ### ESPHome Logs
 
-Monitor ESPHome device logs to see:
-- Commands received from Home Assistant
-- Serial data from emonPi/Tx
-- Events being fired
+Monitor ESPHome device logs to see commands dropped by the hub and firmware update messages:
 
 ```bash
 esphome logs <device>.yaml
@@ -429,16 +399,16 @@ esphome logs <device>.yaml
 |-------|----------|
 | UI changes not appearing | Hard refresh browser (Ctrl+Shift+R) |
 | WebSocket not connecting | Check Home Assistant is running, check browser console for errors |
-| Commands not reaching device | Check ESPHome logs, verify `emontx_ha_bridge` is configured |
-| Events not received | Verify `homeassistant_services: true` and `custom_services: true` in ESPHome `api:` config |
+| Device not listed | Check that a package of `esphome/` is installed on the device and that it is connected to Home Assistant |
+| Commands not reaching device | Check the Serial Terminal and the ESPHome logs |
 | Panel not showing in sidebar | Restart Home Assistant after installation |
 
 ### Debugging Tips
 
-1. **Test commands manually**: Use Home Assistant Developer Tools → Services to call `esphome.<device>_send_command` directly
+1. **Test commands manually**: Use Home Assistant Developer Tools → Actions to call `emontx_config.send_command`
 
-2. **Monitor events**: Use Developer Tools → Events, listen to `esphome.emontx_raw`
+2. **Watch the lines**: The Serial Terminal tab shows everything received on the port
 
-3. **Check service registration**: Developer Tools → Services, search for your device name
+3. **Check the flash action**: Developer Tools → Actions, search for `flash_emontx`
 
 4. **Vue DevTools**: Install Vue.js DevTools browser extension to inspect component state
