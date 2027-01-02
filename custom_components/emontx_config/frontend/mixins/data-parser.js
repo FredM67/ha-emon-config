@@ -6,15 +6,6 @@ const DataParserMixin = {
     methods: {
         // Data handling
         handleEmontxData(data) {
-            // Normalize device IDs: ESPHome uses hyphens in device_id but underscores in service names
-            if (data.device_id) {
-                const normalizedEventDevice = data.device_id.replace(/_/g, '-');
-                const normalizedSelectedDevice = this.selectedDevice.replace(/_/g, '-');
-                if (normalizedEventDevice !== normalizedSelectedDevice) {
-                    return;
-                }
-            }
-
             let line = '';
             if (data.line) {
                 line = data.line;
@@ -25,6 +16,14 @@ const DataParserMixin = {
             }
 
             this.log('RX: ' + line);
+
+            // Said by ESPHome or the integration, not by the emonPi/Tx
+            if (line.startsWith('ESPHome: ')) {
+                if (line === 'ESPHome: the port is paused, commands are dropped') {
+                    this.log(this.t.port?.paused || line, 'warning');
+                }
+                return;
+            }
 
             if (line.includes('unsaved changes') || line.includes('Unsaved changes')) {
                 this.hasUnsavedChanges = true;

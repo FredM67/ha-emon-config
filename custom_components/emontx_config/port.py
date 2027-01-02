@@ -156,10 +156,15 @@ class PortSession:
             raise PortError("not_open", "The serial port did not open") from err
 
     async def async_close(self) -> None:
-        """Close the port and drop all subscribers."""
+        """Close the port, tell the subscribers and drop them."""
         self._async_cancel_close()
         task = self._async_stop()
-        self._async_set_status(False)
+        # Sent even if the port was not open: a subscriber has to subscribe again
+        self._connected.clear()
+        self._reason = None
+        self._async_publish(
+            {"type": "status", "connected": False, "reason": "closed"}
+        )
         self._listeners.clear()
         if task is not None:
             await asyncio.wait([task])

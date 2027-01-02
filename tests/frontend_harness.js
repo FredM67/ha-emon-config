@@ -4,9 +4,10 @@
 // would fire in the browser shows up as a promise that never settles), except the
 // queue's gap between commands, which runs at once.
 var timers = [];
+var delays = [];  // the ms of each timer, by the same index
 function setTimeout(fn, ms) {
     if (ms === COMMAND_GAP_MS) { Promise.resolve().then(fn); return 0; }
-    timers.push(fn); return timers.length;
+    delays.push(ms); timers.push(fn); return timers.length;
 }
 function clearTimeout(id) { if (id) timers[id - 1] = null; }
 // Let queued commands and promise chains run (they need several microtask turns)
@@ -15,7 +16,8 @@ var console = { log: function () {}, error: function () {}, warn: function () {}
 
 function makeVm() {
     var vm = {
-        selectedDevice: 'emonwifi', deviceName: 'emonwifi', sent: [], logs: [],
+        selectedDevice: 'emonwifi', deviceName: 'emonwifi', sent: [], logs: [], logTypes: [],
+        emontxConnected: false, emontxStatus: 'Unknown', wsMessageId: 1,
         pendingResponse: null, pendingListEnd: null, pendingCalibration: null,
         upgradeRequired: false, configReceived: false, hasUnsavedChanges: false,
         deviceLocked: null, liveData: {},
@@ -31,7 +33,7 @@ function makeVm() {
             vcal: '', pulse: false, pulsePeriod: ''
         },
         $set: function (o, k, v) { o[k] = v; },
-        log: function (m) { this.logs.push(m); },
+        log: function (m, type) { this.logs.push(m); this.logTypes.push(type || ''); },
         transmit: function (c) { this.sent.push(c); },
         canTransmit: function () { return true; },
         failedCtIndices: [], failedCtFields: [], failedCtMessages: {}, failedVcalIndices: [],
@@ -40,7 +42,7 @@ function makeVm() {
         checkFirmwareUpdate: function () {},
         syncOriginalTempSensors: function () {}
     };
-    [DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin].forEach(function (mx) {
+    [ConnectionMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin].forEach(function (mx) {
         Object.keys(mx.methods).forEach(function (k) {
             if (!(k in vm)) vm[k] = mx.methods[k].bind(vm);
         });
@@ -49,7 +51,38 @@ function makeVm() {
 }
 
 function feed(vm, lines) {
-    lines.forEach(function (l) { vm.handleEmontxData({ device_id: 'emonwifi', line: l }); });
+    lines.forEach(function (l) { vm.handleEmontxData({ line: l }); });
+}
+
+// Home Assistant's hass object, as far as the transport uses it. The test decides
+// when and how a subscription is answered.
+function makeHass() {
+    var hass = { subscriptions: [], calls: [], callError: null };
+    hass.connection = {
+        subscribeMessage: function (callback, message) {
+            var sub = { callback: callback, message: message, unsubscribed: false };
+            var promise = new Promise(function (resolve, reject) {
+                sub.accept = function () {
+                    resolve(function () { sub.unsubscribed = true; return Promise.resolve(); });
+                };
+                sub.refuse = reject;
+            });
+            hass.subscriptions.push(sub);
+            return promise;
+        }
+    };
+    hass.callWS = function (message) {
+        hass.calls.push(message);
+        return hass.callError ? Promise.reject(hass.callError) : Promise.resolve(null);
+    };
+    return hass;
+}
+
+// The raw WebSocket of the fallback path: records what is sent
+function makeWs() {
+    var ws = { sent: [] };
+    ws.send = function (text) { ws.sent.push(JSON.parse(text)); };
+    return ws;
 }
 
 // Scenario results, read back by Python after the microtasks have run

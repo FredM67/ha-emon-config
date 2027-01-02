@@ -366,5 +366,13 @@
         "btnImportNames": "Import channel names from JSON file",
         "btnApplyChanges": "Send pending changes to device",
         "btnDiscardChanges": "Discard pending changes"
+    },
+    "port": {
+        "errors": {
+            "not_open": "The serial port of the device is not open. The command was not sent.",
+            "invalid_command": "The command was refused: at most 63 printable ASCII characters.",
+            "confirmation_refused": "Another panel is waiting for a confirmation. Your 'y' was not sent."
+        },
+        "paused": "The port is paused by ESPHome (pause or firmware update): commands are dropped."
     }
 }

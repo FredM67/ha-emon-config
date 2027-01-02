@@ -345,5 +345,13 @@
         "btnImportNames": "Importar nombres de canales desde archivo JSON",
         "btnApplyChanges": "Enviar cambios pendientes al dispositivo",
         "btnDiscardChanges": "Descartar cambios pendientes"
+    },
+    "port": {
+        "errors": {
+            "not_open": "El puerto serie del dispositivo no está abierto. El comando no se ha enviado.",
+            "invalid_command": "El comando ha sido rechazado: 63 caracteres ASCII imprimibles como máximo.",
+            "confirmation_refused": "Otro panel está esperando una confirmación. Su 'y' no se ha enviado."
+        },
+        "paused": "ESPHome ha pausado el puerto (pausa o actualización del firmware): los comandos se descartan."
     }
 }

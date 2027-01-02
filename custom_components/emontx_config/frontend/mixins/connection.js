@@ -1,7 +1,12 @@
 /**
  * Connection Mixin
- * Handles Home Assistant WebSocket connection and device discovery
+ * Handles the Home Assistant connection and the subscription to the serial port
+ * of the selected device (emontx_config/subscribe_port)
  */
+
+// Wait before subscribing again to a port the integration has closed (reload)
+const RESUBSCRIBE_DELAY_MS = 5000;
+
 const ConnectionMixin = {
     methods: {
         // Home Assistant connection
@@ -16,8 +21,7 @@ const ConnectionMixin = {
                         this.hass = Vue.markRaw(hassObj.hass);
                         this.log('Connected via parent hass object', 'info');
                         this.wsConnected = true;
-                        this.subscribeToEvents();
-                        this.getDeviceInfo();
+                        this.subscribePort();
                         this.loadChannelNames();
                         return;
                     }
@@ -52,6 +56,9 @@ const ConnectionMixin = {
             this.ws.onclose = () => {
                 this.log('WebSocket closed, reconnecting...', 'error');
                 this.wsConnected = false;
+                // The subscription ended with the socket; auth_ok makes a new one
+                this.unsubscribePort();
+                this.emontxConnected = false;
                 setTimeout(() => this.connectWebSocket(), 5000);
             };
         },
@@ -64,25 +71,30 @@ const ConnectionMixin = {
                 case 'auth_ok':
                     this.log('Authenticated with Home Assistant', 'info');
                     this.wsConnected = true;
-                    this.subscribeToEvents();
-                    this.getDeviceInfo();
+                    this.subscribePort();
                     break;
                 case 'auth_invalid':
                     this.log('Authentication failed', 'error');
                     this.wsConnected = false;
                     break;
                 case 'result':
-                    if (msg.id === this.servicesRequestId && msg.success && msg.result && typeof msg.result === 'object') {
-                        this.findEmontxDevice(msg.result);
-                    }
+                    this.handleWsResult(msg);
                     break;
                 case 'event':
-                    if (msg.event && msg.event.event_type === 'esphome.emontx_raw') {
-                        this.handleEmontxData(msg.event.data);
-                    } else if (msg.event && msg.event.event_type === 'esphome.emontx_flash_status') {
-                        this.handleFlashStatus(msg.event.data);
+                    if (this._portSubscription && msg.id === this._portSubscription.id) {
+                        this.handlePortMessage(msg.event);
                     }
                     break;
+            }
+        },
+
+        handleWsResult(msg) {
+            const isCommand = !!this._commandIds && this._commandIds.delete(msg.id);
+            if (msg.success) return;
+            if (isCommand) {
+                this.logSendError(msg.error);
+            } else if (this._portSubscription && msg.id === this._portSubscription.id) {
+                this.portSubscriptionFailed(msg.error);
             }
         },
 
@@ -104,65 +116,91 @@ const ConnectionMixin = {
             }
         },
 
-        subscribeToEvents() {
-            if (this.hass && this.hass.connection) {
-                this.hass.connection.subscribeEvents(
-                    (event) => {
-                        this.handleEmontxData(event.data);
-                    },
-                    'esphome.emontx_raw'
-                ).catch((err) => {
-                    console.error('Failed to subscribe:', err);
-                });
+        // Subscribe to the port of the selected device, leaving the previous one
+        subscribePort() {
+            this.unsubscribePort();
+            const device = this.selectedDevice;
+            this.deviceName = device;
+            const message = { type: 'emontx_config/subscribe_port', device: device };
+            const subscription = { device: device };
 
-                this.hass.connection.subscribeEvents(
-                    (event) => {
-                        this.handleFlashStatus(event.data);
-                    },
-                    'esphome.emontx_flash_status'
-                ).catch((err) => {
-                    console.error('Failed to subscribe to flash status:', err);
+            if (this.hass && this.hass.connection) {
+                this._portSubscription = subscription;
+                const subscribed = this.hass.connection.subscribeMessage((msg) => {
+                    // A message may still arrive after leaving the subscription
+                    if (this._portSubscription === subscription) this.handlePortMessage(msg);
+                }, message);
+                let unsubscribe = null;
+                let left = false;
+                subscribed.then((unsub) => {
+                    unsubscribe = unsub;
+                    if (left) subscription.stop();
+                }).catch((err) => {
+                    if (this._portSubscription === subscription) this.portSubscriptionFailed(err);
                 });
-            } else if (this.ws) {
-                this.ws.send(JSON.stringify({
-                    id: this.wsMessageId++,
-                    type: 'subscribe_events',
-                    event_type: 'esphome.emontx_raw'
-                }));
-                this.ws.send(JSON.stringify({
-                    id: this.wsMessageId++,
-                    type: 'subscribe_events',
-                    event_type: 'esphome.emontx_flash_status'
-                }));
+                // Calls unsubscribe at once when it can: a closing page runs nothing later
+                subscription.stop = () => {
+                    left = true;
+                    if (unsubscribe) Promise.resolve(unsubscribe()).catch(() => {});
+                };
+            } else if (this.ws && this.wsConnected) {
+                // Not authenticated yet: auth_ok subscribes
+                const ws = this.ws;
+                subscription.id = this.wsMessageId++;
+                subscription.stop = () => {
+                    if (!this.wsConnected) return;
+                    ws.send(JSON.stringify({
+                        id: this.wsMessageId++,
+                        type: 'unsubscribe_events',
+                        subscription: subscription.id
+                    }));
+                };
+                this._portSubscription = subscription;
+                ws.send(JSON.stringify({ id: subscription.id, ...message }));
             }
         },
 
-        getDeviceInfo() {
-            if (this.hass && this.hass.connection) {
-                this.hass.connection.sendMessagePromise({ type: 'get_services' })
-                    .then(result => this.findEmontxDevice(result));
-            } else if (this.ws) {
-                this.servicesRequestId = this.wsMessageId++;
-                this.ws.send(JSON.stringify({
-                    id: this.servicesRequestId,
-                    type: 'get_services'
-                }));
+        unsubscribePort() {
+            clearTimeout(this._resubscribeTimer);
+            clearTimeout(this._loadTimer);
+            const subscription = this._portSubscription;
+            this._portSubscription = null;
+            if (subscription) subscription.stop();
+        },
+
+        portSubscriptionFailed(err) {
+            const device = this._portSubscription.device;
+            this._portSubscription = null;
+            this.emontxConnected = false;
+            this.log((err && err.message) || `No serial port for ${device}`, 'error');
+        },
+
+        // A message of the port subscription
+        handlePortMessage(msg) {
+            if (msg.type === 'line') {
+                this.handleEmontxData({ line: msg.line });
+            } else if (msg.type === 'status') {
+                this.handlePortStatus(msg);
+            } else if (msg.type === 'update' && this.handleUpdateState) {
+                this.handleUpdateState(msg);
             }
         },
 
-        findEmontxDevice(services) {
-            if (services.esphome) {
-                const serviceName = `${this.selectedDevice}_send_command`;
-                if (services.esphome[serviceName]) {
-                    this.deviceName = this.selectedDevice;
-                    this.log(`Found device: ${this.deviceName}`, 'info');
-                    this.emontxConnected = true;
-                    this.emontxStatus = 'Connected';
-                    setTimeout(() => this.loadConfig(), 1000);
-                    return;
-                }
+        handlePortStatus(msg) {
+            const wasConnected = this.emontxConnected;
+            this.emontxConnected = !!msg.connected;
+            this.emontxStatus = msg.connected ? 'Connected' : 'Disconnected';
+
+            if (msg.reason === 'closed') {
+                // The integration is being reloaded: this subscription gets nothing more
+                this.unsubscribePort();
+                this._resubscribeTimer = setTimeout(() => this.subscribePort(), RESUBSCRIBE_DELAY_MS);
+            } else if (!msg.connected) {
+                clearTimeout(this._loadTimer);
+            } else if (!wasConnected) {
+                this.log(`Connected to ${this.deviceName}`, 'info');
+                this._loadTimer = setTimeout(() => this.loadConfig(), 1000);
             }
-            this.log(`Device ${this.selectedDevice} not found`, 'error');
         }
     }
 };

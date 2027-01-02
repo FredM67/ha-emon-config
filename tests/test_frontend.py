@@ -22,7 +22,7 @@ HARNESS = Path(__file__).resolve().parent / "frontend_harness.js"
 # started still running. Each test gets fresh results and timers, and builds
 # its own fake Vue instance with makeVm().
 _CTX = py_mini_racer.MiniRacer()
-for _name in ("data-parser.js", "config-commands.js", "yaml-generator.js", "firmware-update.js"):
+for _name in ("connection.js", "data-parser.js", "config-commands.js", "yaml-generator.js", "firmware-update.js"):
     _CTX.eval((MIXINS / _name).read_text(encoding="utf-8"))
 _CTX.eval(HARNESS.read_text(encoding="utf-8"))
 _CTX.eval("Promise.resolve().then(function () {}); 0")  # start any lazy V8 thread now
@@ -32,7 +32,7 @@ _CTX.eval("0")
 @pytest.fixture
 def js():
     """Run a scenario in the shared V8 context and return its results R."""
-    _CTX.eval("R = {}; timers = [];")
+    _CTX.eval("R = {}; timers = []; delays = [];")
 
     def run(scenario: str):
         # Wrapped in an async function: `var`s stay local, `await settle()` works
@@ -416,3 +416,248 @@ async def test_flash_failure_keeps_status_and_message(js):
     assert r["during"] == [True, "Downloading firmware"]
     assert r["after"] == [False, "failed", "Firmware download failed"]
     assert r["other"] == ["failed", "Firmware download failed"]
+
+
+# The transport: the port subscription and the commands of websocket.py
+
+EN = json.loads((MIXINS.parent / "i18n" / "en.json").read_text(encoding="utf-8"))
+PORT_TEXTS = json.dumps(EN.get("port"))
+PAUSED = "ESPHome: the port is paused, commands are dropped"
+
+
+def logged(result: dict, message: str) -> list[str]:
+    """Return the types under which a message is in the log."""
+    return [
+        kind for text, kind in zip(result["logs"], result["types"]) if text == message
+    ]
+
+
+async def test_port_status_drives_connection(js):
+    r = js("""
+        var vm = makeVm();
+        vm.handlePortMessage({ type: 'status', connected: false, reason: null });
+        R.before = [vm.emontxConnected, timers.length];
+        vm.handlePortMessage({ type: 'status', connected: true, reason: null });
+        vm.handlePortMessage({ type: 'status', connected: true, reason: null });
+        R.up = vm.emontxConnected;
+        R.delays = delays.slice();
+        timers[0]();
+        await settle();
+        R.sent = vm.sent.slice();
+        vm.handlePortMessage({ type: 'status', connected: false, reason: 'lost' });
+        R.down = vm.emontxConnected;
+    """)
+    assert r["before"] == [False, 0]
+    assert r["up"] is True
+    assert r["delays"] == [1000]
+    assert r["sent"] == ["l"]
+    assert r["down"] is False
+
+
+async def test_lost_port_cancels_the_pending_load(js):
+    r = js("""
+        var vm = makeVm();
+        vm.handlePortMessage({ type: 'status', connected: true, reason: null });
+        vm.handlePortMessage({ type: 'status', connected: false, reason: 'lost' });
+        R.pending = timers.filter(Boolean).length;
+    """)
+    assert r["pending"] == 0
+
+
+async def test_port_line_reaches_the_parser(js):
+    r = js("""
+        var vm = makeVm();
+        vm.handlePortMessage({ type: 'line', line: 'version = 1.2.1' });
+        R.version = vm.device.firmware_version;
+    """)
+    assert r["version"] == "1.2.1"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        PAUSED,
+        "ESPHome: firmware update done",
+        "ESPHome: firmware update failed: Locked (unlock with unsaved changes)",
+    ],
+)
+async def test_esphome_notice_is_not_device_output(js, line):
+    r = js(f"""
+        var vm = makeVm();
+        vm.t.port = {PORT_TEXTS};
+        var state = function () {{
+            return JSON.stringify([vm.device, vm.liveData, vm.hasUnsavedChanges, vm.deviceLocked]);
+        }};
+        var before = state();
+        vm.waitForResponse('ESPHome').then(function () {{ R.answered = true; }});
+        vm.handlePortMessage({{ type: 'line', line: {json.dumps(line)} }});
+        await settle();
+        R.same = before === state();
+        R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["same"] is True
+    assert "answered" not in r
+    assert "RX: " + line in r["logs"]
+    warnings = [t for t, kind in zip(r["logs"], r["types"]) if kind == "warning"]
+    assert warnings == ([EN["port"]["paused"]] if line == PAUSED else [])
+
+
+@pytest.mark.parametrize(
+    "code", ["not_open", "invalid_command", "confirmation_refused"]
+)
+async def test_transmit_error_is_logged(js, code):
+    r = js(f"""
+        var vm = makeVm();
+        vm.t.port = {PORT_TEXTS};
+        vm.hass = makeHass();
+        vm.hass.callError = {{ code: {json.dumps(code)}, message: 'from the backend' }};
+        vm.transmit = ConfigCommandsMixin.methods.transmit.bind(vm);
+        vm.transmit('y');
+        await settle();
+        R.calls = vm.hass.calls; R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["calls"] == [
+        {"type": "emontx_config/send_command", "device": "emonwifi", "command": "y"}
+    ]
+    assert logged(r, EN["port"]["errors"][code]) == ["error"]
+
+
+async def test_transmit_error_is_logged_on_websocket(js):
+    r = js(f"""
+        var vm = makeVm();
+        vm.t.port = {PORT_TEXTS};
+        vm.ws = makeWs();
+        vm.transmit = ConfigCommandsMixin.methods.transmit.bind(vm);
+        vm.transmit('l');
+        vm.transmit('v');
+        vm.handleWsMessage({{ id: 1, type: 'result', success: true, result: null }});
+        vm.handleWsMessage({{ id: 2, type: 'result', success: false,
+                              error: {{ code: 'not_open', message: 'no' }} }});
+        R.sent = vm.ws.sent; R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["sent"][0] == {
+        "id": 1,
+        "type": "emontx_config/send_command",
+        "device": "emonwifi",
+        "command": "l",
+    }
+    assert logged(r, EN["port"]["errors"]["not_open"]) == ["error"]
+
+
+async def test_switching_device_moves_the_subscription(js):
+    r = js("""
+        var vm = makeVm();
+        vm.hass = makeHass();
+        vm.deviceName = '';
+        vm.subscribePort();
+        var first = vm.hass.subscriptions[0];
+        R.message = first.message;
+        R.deviceName = vm.deviceName;
+        first.accept();
+        await settle();
+        first.callback({ type: 'line', line: 'version = 1.2.1' });
+        R.version = vm.device.firmware_version;
+
+        vm.selectedDevice = 'emontx4';
+        vm.subscribePort();
+        R.oldGone = first.unsubscribed;  // at once: the page may be closing
+        first.callback({ type: 'line', line: 'version = 9.9.9' });
+        R.versionAfter = vm.device.firmware_version;
+        R.second = vm.hass.subscriptions[1].message.device;
+
+        // Left before Home Assistant answered: unsubscribed when it does
+        var second = vm.hass.subscriptions[1];
+        vm.unsubscribePort();
+        second.accept();
+        await settle();
+        R.lateGone = second.unsubscribed;
+    """)
+    assert r["message"] == {"type": "emontx_config/subscribe_port", "device": "emonwifi"}
+    assert r["deviceName"] == "emonwifi"
+    assert r["version"] == "1.2.1"
+    assert r["oldGone"] is True
+    assert r["versionAfter"] == "1.2.1"
+    assert r["second"] == "emontx4"
+    assert r["lateGone"] is True
+
+
+async def test_device_that_is_not_ready(js):
+    r = js("""
+        var vm = makeVm();
+        vm.hass = makeHass();
+        vm.emontxConnected = true;
+        vm.subscribePort();
+        vm.hass.subscriptions[0].refuse({ code: 'not_found', message: 'not ready' });
+        await settle();
+        R.connected = vm.emontxConnected; R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["connected"] is False
+    assert logged(r, "not ready") == ["error"]
+
+
+async def test_websocket_subscription_is_matched_by_id(js):
+    r = js("""
+        var vm = makeVm();
+        vm.ws = makeWs();
+        vm.handleWsMessage({ type: 'auth_ok' });
+        var line = function (id, version) {
+            vm.handleWsMessage({ id: id, type: 'event',
+                                 event: { type: 'line', line: 'version = ' + version } });
+        };
+        line(1, '1.2.1');
+        line(7, '7.7.7');
+        R.version = vm.device.firmware_version;
+        vm.selectedDevice = 'emontx4';
+        vm.subscribePort();
+        line(1, '9.9.9');
+        R.versionAfter = vm.device.firmware_version;
+        vm.handleWsMessage({ id: 3, type: 'result', success: false,
+                             error: { code: 'not_found', message: 'not ready' } });
+        R.sent = vm.ws.sent; R.logs = vm.logs; R.types = vm.logTypes;
+    """)
+    assert r["version"] == "1.2.1"
+    assert r["versionAfter"] == "1.2.1"
+    assert r["sent"] == [
+        {"id": 1, "type": "emontx_config/subscribe_port", "device": "emonwifi"},
+        {"id": 2, "type": "unsubscribe_events", "subscription": 1},
+        {"id": 3, "type": "emontx_config/subscribe_port", "device": "emontx4"},
+    ]
+    assert logged(r, "not ready") == ["error"]
+
+
+async def test_closed_session_is_subscribed_again(js):
+    r = js("""
+        var vm = makeVm();
+        vm.hass = makeHass();
+        vm.subscribePort();
+        var first = vm.hass.subscriptions[0];
+        first.accept();
+        await settle();
+        first.callback({ type: 'status', connected: true, reason: null });
+        first.callback({ type: 'status', connected: false, reason: 'closed' });
+        R.connected = vm.emontxConnected;
+        R.gone = first.unsubscribed;
+        R.pending = delays.filter(function (ms, i) { return timers[i]; });
+        timers[timers.length - 1]();
+        R.count = vm.hass.subscriptions.length;
+
+        // Leaving during the wait cancels it
+        vm.hass.subscriptions[1].callback({ type: 'status', connected: false, reason: 'closed' });
+        vm.unsubscribePort();
+        R.left = timers.filter(Boolean).length;
+    """)
+    assert r["connected"] is False
+    assert r["gone"] is True
+    assert r["pending"] == [5000]
+    assert r["count"] == 2
+    assert r["left"] == 0
+
+
+async def test_update_message_waits_for_its_handler(js):
+    r = js("""
+        var vm = makeVm();
+        vm.handlePortMessage({ type: 'update' });
+        vm.handleUpdateState = function (msg) { R.update = msg; };
+        vm.handlePortMessage({ type: 'update', state: 'on' });
+    """)
+    assert r["update"] == {"type": "update", "state": "on"}

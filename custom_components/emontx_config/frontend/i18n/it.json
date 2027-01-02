@@ -366,5 +366,13 @@
         "btnImportNames": "Importa i nomi dei canali da file JSON",
         "btnApplyChanges": "Invia le modifiche in sospeso al dispositivo",
         "btnDiscardChanges": "Annulla le modifiche in sospeso"
+    },
+    "port": {
+        "errors": {
+            "not_open": "La porta seriale del dispositivo non è aperta. Il comando non è stato inviato.",
+            "invalid_command": "Il comando è stato rifiutato: al massimo 63 caratteri ASCII stampabili.",
+            "confirmation_refused": "Un altro pannello è in attesa di una conferma. La sua 'y' non è stata inviata."
+        },
+        "paused": "La porta è sospesa da ESPHome (pausa o aggiornamento del firmware): i comandi vengono scartati."
     }
 }

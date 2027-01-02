@@ -366,5 +366,13 @@
         "btnImportNames": "Kanalnamen aus JSON-Datei importieren",
         "btnApplyChanges": "Ausstehende Änderungen an Gerät senden",
         "btnDiscardChanges": "Ausstehende Änderungen verwerfen"
+    },
+    "port": {
+        "errors": {
+            "not_open": "Der serielle Port des Geräts ist nicht geöffnet. Der Befehl wurde nicht gesendet.",
+            "invalid_command": "Der Befehl wurde abgelehnt: höchstens 63 druckbare ASCII-Zeichen.",
+            "confirmation_refused": "Ein anderes Panel wartet auf eine Bestätigung. Ihr 'y' wurde nicht gesendet."
+        },
+        "paused": "Der Port ist von ESPHome angehalten (Pause oder Firmware-Aktualisierung): Befehle werden verworfen."
     }
 }

@@ -287,7 +287,7 @@ async def test_unload_closes_the_port_under_open_subscriptions(
     await hass.async_block_till_done()
 
     assert fake.closed is True
-    assert (await client.receive_json())["event"] == status(False)
+    assert (await client.receive_json())["event"] == status(False, "closed")
     result = await call(client, "send_command", device="emontx", command="l")
     assert result["error"]["code"] == "not_open"
     result = await call(client, "subscribe_port", device="emontx")

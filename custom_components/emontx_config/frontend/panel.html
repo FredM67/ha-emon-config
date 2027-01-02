@@ -327,7 +327,8 @@
                 ctsAvailable: [200, 100, 50, 25, 20],
                 // Device selection
                 selectedDevice: localStorage.getItem('emontx_selected_device') || 'emontx6',
-                availableDevices: [],
+                availableDevices: [],  // names offered by the dropdown
+                devices: [],           // as returned by emontx_config/list_devices
                 // Zero energy confirmation
                 showZeroConfirm: false,
                 // Reboot confirmation
@@ -433,7 +434,6 @@
                 ws: null,
                 wsMessageId: 1,
                 deviceName: '',
-                servicesRequestId: null,
                 // Channel names per device (stored in HA config entry)
                 // Structure: { "device_name": { ct: {}, voltage: {}, opa: {}, temp: {} }, ... }
                 allChannelNames: {},
@@ -571,6 +571,9 @@
                 this.populateChannels(6);
                 this.discoverDevices();
                 this.initHassConnection();
+                // The subscription is on Home Assistant's own connection, which outlives
+                // this iframe: leave it, or the serial port would stay open
+                window.addEventListener('pagehide', () => this.unsubscribePort());
                 this.loadFirmwareSettings();
             },
             methods: {
@@ -627,29 +630,19 @@
                             return;
                         }
 
-                        const services = await this.hass.callWS({ type: 'get_services' });
-                        const esphomeServices = services.esphome || {};
+                        const { devices } = await this.hass.callWS({ type: 'emontx_config/list_devices' });
+                        this.devices = devices;
+                        const ready = devices.filter(d => d.state === 'ready').map(d => d.name);
 
-                        const devices = [];
-                        for (const serviceName in esphomeServices) {
-                            if (serviceName.endsWith('_send_command')) {
-                                const deviceName = serviceName.replace('_send_command', '');
-                                devices.push(deviceName);
-                            }
+                        if (ready.length > 0 && !devices.some(d => d.name === this.selectedDevice)) {
+                            // The stored/default device does not exist: switch to the first one
+                            // found, and connect to it (choosing it again in the dropdown fires
+                            // no @change, so the user could not do it themselves)
+                            this.selectedDevice = ready[0];
+                            this.switchDevice();
                         }
-
-                        if (devices.length > 0) {
-                            this.availableDevices = devices;
-                            if (!devices.includes(this.selectedDevice)) {
-                                // The stored/default device does not exist: switch to the first one
-                                // found, and connect to it (choosing it again in the dropdown fires
-                                // no @change, so the user could not do it themselves)
-                                this.selectedDevice = devices[0];
-                                this.switchDevice();
-                            }
-                        } else {
-                            this.availableDevices = [this.selectedDevice];
-                        }
+                        this.availableDevices = ready.includes(this.selectedDevice)
+                            ? ready : [this.selectedDevice, ...ready];
                     } catch (e) {
                         console.error('Error discovering devices:', e);
                         this.availableDevices = [this.selectedDevice];
@@ -674,7 +667,7 @@
                     }
                     this.updateChannelNamesForDevice();
                     this.log(`Switched to device: ${this.selectedDevice}`, 'info');
-                    this.getDeviceInfo();
+                    this.subscribePort();
                 },
 
                 // Methods from mixins are loaded via: ConnectionMixin, DataParserMixin,

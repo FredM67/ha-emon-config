@@ -258,7 +258,18 @@ async def test_close_tells_subscribers(hass, freezer):
     unsubscribe()
 
     assert fake.closed is True
-    assert seen[-1] == status(False)
+    assert seen[-1] == status(False, "closed")
+
+
+async def test_close_tells_subscribers_of_a_port_that_is_not_open(hass):
+    """A panel must subscribe again, even if its port was not open."""
+    fake, session = make(hass)
+    fake.fail_open = OSError("no device")
+    seen, _ = await subscribed(hass, session)
+
+    await session.async_close()
+
+    assert seen[-1] == status(False, "closed")
 
 
 async def test_manager_keeps_one_session_per_url(hass):
@@ -394,7 +405,7 @@ async def test_close_while_opening(hass, open_finishes):
 
     assert fake.is_open is False
     assert session.connected is False
-    assert seen == [status(False)]
+    assert seen == [status(False), status(False, "closed")]
 
 
 async def test_idle_close_while_opening(hass, freezer):
