@@ -319,7 +319,7 @@
         const app = Vue.createApp({
             mixins: [ConnectionMixin, DevicesMixin, DataParserMixin, ConfigCommandsMixin, YamlGeneratorMixin, ChannelNamesMixin, FirmwareUpdateMixin],
             data() { return {
-                integrationVersion: '1.10.1',
+                integrationVersion: '2.0.0-beta.1',
                 activeTab: (window.parent.localStorage || localStorage).getItem('emontx_active_tab') || 'config',
                 wsConnected: false,
                 emontxConnected: false,

@@ -2,7 +2,7 @@
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=FredM67&repository=ha-emon-config&category=integration)
 [![GitHub Release](https://img.shields.io/github/v/release/FredM67/ha-emon-config)](https://github.com/FredM67/ha-emon-config/releases)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2023.1+-blue)](https://www.home-assistant.io/)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12+-blue)](https://www.home-assistant.io/)
 [![OpenEnergyMonitor](https://img.shields.io/badge/OpenEnergyMonitor-emonPi%2FTx-green)](https://openenergymonitor.org/)
 [![Maintenance](https://img.shields.io/maintenance/yes/2026)](https://github.com/FredM67/ha-emon-config)
 [![Sponsor](https://img.shields.io/badge/Sponsor-PayPal-blue?logo=paypal)](https://www.paypal.com/donate/?business=CHGDDS5VQUJFN&no_recurring=0&item_name=Support+emonPi%2FTx+Configuration+for+Home+Assistant&currency_code=EUR)
@@ -13,10 +13,9 @@
 [![Last Commit](https://img.shields.io/github/last-commit/FredM67/ha-emon-config)](https://github.com/FredM67/ha-emon-config/commits)
 [![Open Issues](https://img.shields.io/github/issues/FredM67/ha-emon-config)](https://github.com/FredM67/ha-emon-config/issues)
 
-> [!WARNING]
-> **Version 2.0 will need a new ESPHome configuration on your device.** It will no longer work with the `emontx_ha_bridge` and `emontx_updater` components described below. Nothing to do today: versions 1.x keep working. Read [Moving to version 2.0](MIGRATION.md) before you update to 2.0.
+A Home Assistant integration that provides a web-based configuration interface for OpenEnergyMonitor emonPi/Tx devices connected to an ESP32 running ESPHome.
 
-A Home Assistant integration that provides a web-based configuration interface for OpenEnergyMonitor emonPi/Tx devices connected via an ESP32 serial bridge running ESPHome.
+**Coming from version 1.x?** Version 2.0 needs a new ESPHome configuration on your device: follow [Moving to version 2.0](MIGRATION.md).
 
 ## Features
 
@@ -44,7 +43,7 @@ A Home Assistant integration that provides a web-based configuration interface f
   - Configurable check frequency (Never, Daily, Weekly, Monthly)
   - Settings stored on the HA side (shared across all browsers)
   - Blinking badge when update is available
-  - One-click OTA flash via emonWifi (emonTx6 / emonPi3, requires UART SAM-BA bootloader)
+  - One-click OTA flash via emonWifi (emonTx6 / emonPi3 only, requires UART SAM-BA bootloader)
   - Bootloader auto-detection: contextual notice shows setup steps or a green "ready" indicator based on the active bootloader
   - **Switch back to USB/UF2 bootloader**: when the UART bootloader is active, a dedicated Bootloader card lets you revert to the UF2 bootloader from the UI (with inline confirmation), without needing a USB cable
 - **No-response Detection**: Shows a warning if the device doesn't respond within 10 seconds, with guidance for emonTx4/5 users (serial jumper must be removed)
@@ -53,15 +52,14 @@ A Home Assistant integration that provides a web-based configuration interface f
 
 ## Requirements
 
-- Home Assistant 2023.1.0 or newer
+- Home Assistant 2026.12.0 or newer
 - **ESPHome Integration** installed in Home Assistant (Settings > Devices & Services > Add Integration > ESPHome)
+- ESPHome **development version** (2027.1.0-dev or later), until the ESPHome release that can share the emonTx serial port
 - An [**emonWifi**](https://github.com/openenergymonitor/emonWiFi) (ESP32-C3 Mini) added to the ESPHome integration and showing as "Online". Can be purchased from the [OpenEnergyMonitor shop](https://shop.openenergymonitor.com/emonwifi/)
-- ESPHome firmware on the emonWifi with the built-in `emontx` component **and** the [`emontx_ha_bridge`](https://github.com/FredM67/esphome/tree/emontx-ha-bridge) external component configured
+- The [ESPHome package](#esphome-setup) of this integration in the configuration of the emonWifi
 - An emonTx/emonPi device connected to the emonWifi via UART
 
 > **Note**: If using a different ESP32 board, some settings (board type, GPIO pins) may need to be adjusted.
-
-> **Important**: This integration requires the `emontx_ha_bridge` component, which is **not yet in mainline ESPHome**. It must be loaded via `external_components` from the [`emontx-ha-bridge`](https://github.com/FredM67/esphome/tree/emontx-ha-bridge) branch (see [ESPHome Setup](#esphome-setup) below).
 
 ## Installation
 
@@ -84,9 +82,30 @@ A Home Assistant integration that provides a web-based configuration interface f
 
 ### ESPHome Setup
 
-Your ESP32 needs to be configured with the built-in `emontx` component (now standard in ESPHome) **plus** the `emontx_ha_bridge` external component from the [`emontx-ha-bridge`](https://github.com/FredM67/esphome/tree/emontx-ha-bridge) branch. The bridge component fires `esphome.emontx_raw` / `esphome.emontx_json` events and registers the `send_command` service in Home Assistant.
+The panel talks to your emonPi/Tx through a serial port that ESPHome gives Home Assistant. This repository provides the configuration for it as an [ESPHome package](https://esphome.io/components/packages/): you add one of these two files to your device, according to the board it is connected to.
 
-> **Note**: The `emontx_ha_bridge` companion component (which provides the HA-side bridge) is not yet in mainline ESPHome and must be loaded via `external_components`.
+| Your board | Package | What you get |
+|---|---|---|
+| emonTx6, emonPi3 | [`esphome/emontx.yaml`](esphome/emontx.yaml) | the panel and firmware updates |
+| emonTx4, emonTx5, emonPi2 | [`esphome/emontx-legacy.yaml`](esphome/emontx-legacy.yaml) | the panel (no firmware updates) |
+
+For an emonTx6 or emonPi3:
+
+```yaml
+packages:
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
+```
+
+For an emonTx4, emonTx5 or emonPi2:
+
+```yaml
+packages:
+  emontx: github://FredM67/ha-emon-config/esphome/emontx-legacy.yaml@v2.0.0
+```
+
+The part after `@` is the version of this integration the file is taken from (for a beta, put its tag, e.g. `@v2.0.0-beta.1`). Your configuration keeps the `uart:` of the emonTx, with both pins, and your sensors.
+
+> **Temporary**: the ESPHome feature the packages rely on is not released yet. Until it is merged, each package loads the `emontx` component from the `emontx-shared-uart` branch of [`FredM67/esphome`](https://github.com/FredM67/esphome/tree/emontx-shared-uart) (you have nothing to add for that), and needs the ESPHome development version.
 
 #### New to ESPHome? Start Here
 
@@ -121,7 +140,7 @@ If you haven't used ESPHome before, follow these steps:
 
 #### Complete Example Configuration
 
-Here's a complete ESPHome configuration file for the emonWifi:
+Here's a complete ESPHome configuration file for the emonWifi with an emonTx6 or emonPi3 (for an emonTx4, emonTx5 or emonPi2, use the other package file):
 
 ```yaml
 esphome:
@@ -140,9 +159,6 @@ logger:
 api:
   encryption:
     key: "your-32-byte-base64-key-here"  # See note below
-  # Required for the HA bridge component
-  homeassistant_services: true
-  custom_services: true
 
 # Enable Over-The-Air updates
 ota:
@@ -152,18 +168,6 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-# External component for the HA bridge
-# (emontx itself is now built into ESPHome)
-external_components:
-  - source:
-      type: git
-      url: https://github.com/FredM67/esphome
-      ref: emontx-ha-bridge
-    components: [emontx, emontx_ha_bridge, emontx_updater]
-    refresh: 0s
-
-emontx_ha_bridge:
-
 # UART connection to emonTx/emonPi
 uart:
   id: emontx_uart
@@ -172,15 +176,9 @@ uart:
   baud_rate: 115200
   rx_buffer_size: 2048
 
-# emonTx component — loaded from the fork branch (includes timing fixes)
-emontx:
-
-# HTTP client required by emontx_updater to download firmware binaries
-http_request:
-  buffer_size_rx: 4096
-
-# OTA firmware updater — registers the flash_emontx6 service in Home Assistant
-emontx_updater:
+# The serial port for the panel, and the firmware update
+packages:
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
 ```
 
 #### API Encryption Key
@@ -200,25 +198,9 @@ To generate a new key manually, you can use: `openssl rand -base64 32`
 
 #### Minimal Addition to Existing Config
 
-If you already have an ESPHome device configured, you only need to add these sections:
+If you already have an ESPHome device configured for your emonPi/Tx, you only need the `packages:` line of the table above, next to your `uart:`:
 
 ```yaml
-external_components:
-  - source:
-      type: git
-      url: https://github.com/FredM67/esphome
-      ref: emontx-ha-bridge
-    components: [emontx, emontx_ha_bridge, emontx_updater]
-    refresh: 0s
-
-# Add homeassistant_services and custom_services to your existing api: section
-api:
-  # ... your existing config ...
-  homeassistant_services: true
-  custom_services: true
-
-emontx_ha_bridge:
-
 uart:
   id: emontx_uart
   rx_pin: GPIO20
@@ -226,15 +208,20 @@ uart:
   baud_rate: 115200
   rx_buffer_size: 2048
 
-emontx:
-
-http_request:
-  buffer_size_rx: 4096
-
-emontx_updater:
+packages:
+  emontx: github://FredM67/ha-emon-config/esphome/emontx.yaml@v2.0.0
 ```
 
-> **Note**: Both `homeassistant_services: true` and `custom_services: true` are required in the `api:` section. The `emontx_ha_bridge` component auto-registers the `send_command` service and fires `esphome.emontx_raw` and `esphome.emontx_json` events to Home Assistant. Commands sent via this service automatically have LF line endings appended as required by the emonTx firmware. Even though `emontx` is built into mainline ESPHome, the fork branch must be used as it adds a loop pause needed to keep the watchdog happy during the lengthy OTA firmware upload. `emontx_updater` requires `http_request` with `buffer_size_rx: 4096` to download firmware binaries.
+If your UART has another ID, tell the package:
+
+```yaml
+substitutions:
+  emontx_uart_id: my_uart
+```
+
+Sensors of the `emontx` platform work as before. The package declares the `emontx:` hub, so do not give an `emontx:` block of your own another `id`.
+
+> **Security**: the package gives whoever can use the API of the device a serial line to the emonTx and, with `emontx.yaml`, the means to flash it. Keep the API encrypted (`api: encryption:`).
 
 ### Home Assistant Setup
 
@@ -243,8 +230,9 @@ emontx_updater:
 1. Go to Settings > Devices & Services
 2. Click "Add Integration"
 3. Search for "emonPi/Tx Configuration"
-4. Select your ESPHome device from the dropdown (only devices with the `emontx_ha_bridge` component will appear)
-5. Click "Submit"
+4. Click "Submit"
+
+There is no device to pick here: the panel finds the ESPHome devices that have the emonPi/Tx serial port by itself.
 
 ## Usage
 
@@ -293,7 +281,7 @@ The main configuration interface with three sub-tabs:
 When you modify settings, a floating bar appears at the bottom showing the number of pending changes. Click "Apply" to send them to the device or "Discard" to revert.
 
 **Other features:**
-- **Device selector**: Switch between multiple emonPi/Tx devices (dropdown in status bar)
+- **Device selector**: Switch between multiple emonPi/Tx devices (dropdown in status bar). It also lists the devices that are offline, or still have the 1.x configuration
 - **Unsaved changes warning**: Banner appears when configuration changes haven't been saved to flash
 
 ### Serial Terminal Tab
@@ -307,7 +295,7 @@ A full serial terminal for direct communication:
 
 ### Firmware Update Tab
 
-Manage emon32-fw firmware directly from the UI:
+For the emonTx6 and emonPi3 with the `emontx.yaml` package. Manage emon32-fw firmware directly from the UI:
 
 - **Check frequency**: Configure automatic update checks (Never / Daily / Weekly / Monthly)
 - **Check Now**: Fetches the latest stable release from GitHub immediately
@@ -317,6 +305,7 @@ Manage emon32-fw firmware directly from the UI:
   - `usb` (UF2) or unknown: a yellow notice explains the one-time USB setup needed to switch to the UART bootloader
 - **Flash Firmware**: Sends the `.bin` to the device over the air via emonWifi (~2 min, do not power off)
   - A progress bar tracks the flash; the device reboots automatically on completion
+- Home Assistant also shows the "emonTx firmware" update of the device, which installs the latest emon32-fw release
 
 #### Advanced Mode
 
@@ -353,6 +342,13 @@ View and manage energy and pulse accumulators stored on the device:
 - **Individual Reset**: Zero individual accumulators with confirmation
 - **Zero All**: Reset all accumulators at once
 
+## Known Limits
+
+- **Flashing needs the panel inside Home Assistant.** When the panel cannot use Home Assistant's own connection and falls back to a direct WebSocket, the Flash Firmware button is disabled.
+- **A flash already running is not shown** by a panel opened during it: the Firmware tab appears once the device has answered, which it does not do while it is being flashed.
+- **Any Home Assistant user can flash.** The action `esphome.<device>_flash_emontx` of the package is not restricted to administrators, and it takes any firmware address. The panel and the `emontx_config.send_command` service are for administrators only.
+- **Confirmations through the service.** With `emontx_config.send_command`, a command that asks for confirmation, such as `z` (zero the counters) followed by `y`, works only if both come through the service, and quickly: the emonTx waits 30 seconds at most, and unless a panel is open, the port closes 10 seconds after a call, which cancels the question when it opens again. A `y` is also refused within 30 seconds of a command sent by someone else.
+
 ## Documentation
 
 For detailed information about emonTx/emonPi devices, firmware configuration, and hardware specifications:
@@ -384,40 +380,39 @@ Refer to the [emonTx documentation](https://docs.openenergymonitor.org/) for a c
 - **First**, ensure the ESPHome integration is installed in Home Assistant
 - Verify your ESP32 device is added to the ESPHome integration and shows as "Online"
 - Check that the API encryption key matches between ESPHome firmware and Home Assistant
-- Verify that the `emontx_ha_bridge` component is added to your ESPHome config via `external_components`
-- Verify that `homeassistant_services: true` and `custom_services: true` are set in your `api:` section
-- The device dropdown only shows ESPHome devices that have the `_send_command` service registered
+- Verify that your ESPHome configuration includes one of the two [packages](#esphome-setup), and that this configuration is the one installed on the device
+- Keep the name of the serial port (`emontx`): the panel finds the emonTx by it
+
+### "Old configuration" notice
+
+The device still runs the 1.x configuration. Follow [Moving to version 2.0](MIGRATION.md).
 
 ### No data received
 
 - Check the UART connections between ESP32 and emonTx
 - Verify the baud rate is correct (115200 by default)
-- **Important**: Make sure the `emontx_ha_bridge` component is configured in your ESPHome firmware
+- Look at the Serial Terminal tab: `ESPHome: the port is paused, commands are dropped` means ESPHome has paused the port (`emontx.pause`, or a firmware update)
 - If you recently renamed your ESPHome device, hard refresh the browser (Ctrl+Shift+R) to reload the frontend
-- Check Developer Tools > Events and listen for `esphome.emontx_raw` events to verify data is being received
 - Look at the ESPHome logs for any errors
 
 ### Config not loading / Commands not working
 
 - Verify the TX pin is connected and configured in ESPHome
-- Check that `homeassistant_services: true` and `custom_services: true` are set in your `api:` configuration
 - Monitor the serial output with an FTDI adapter to verify commands are being sent
 - **emonTx4/5 users**: The serial jumper must be removed (unsoldered or broken) for the emonWifi to communicate with the board. Without this, the device will not respond to commands. A red warning will appear on the Config tab after 10 seconds if no response is received
 
-### "action esphome.xxx_flash_emontx6 not found" error
+### The Firmware Update tab is missing
 
-The `emontx_updater` component is not loaded on your ESPHome device — the flash service is never registered in Home Assistant without it. To fix:
+The tab is shown for an emonTx6 or emonPi3 whose device has the "emonTx firmware" update entity, once the device has answered. Check that you use `emontx.yaml` (not `emontx-legacy.yaml`), that the entity is not disabled, and that its name was not changed.
 
-1. Add `emontx_updater:` and `http_request: { buffer_size_rx: 4096 }` to your ESPHome YAML (see [ESPHome Setup](#esphome-setup))
-2. Make sure `emontx_updater` is listed in the `external_components` block
-3. Rebuild and flash the ESPHome firmware to the device via USB
-4. After it reconnects, the Flash Firmware button will be enabled
+### "OTA flash service not available" warning
 
-A yellow warning is shown in the Firmware Update tab when the service is not detected.
+The `esphome.<device>_flash_emontx` action is not registered in Home Assistant. Install a configuration with the `emontx.yaml` package on the device, and check that the ESPHome integration shows it as connected.
 
 ### OTA firmware flash fails or Flash button is missing
 
-- The **Flash Firmware** button only appears after a firmware check finds a `.bin` asset in the latest GitHub release
+- The **Flash Firmware** button is only enabled after a firmware check finds a `.bin` asset in the latest GitHub release
+- A failed flash shows its reason under the button
 - OTA flashing requires the **UART SAM-BA bootloader** (not the default UF2 bootloader shipped on new devices)
 - If the yellow "One-time USB setup required" notice is shown, you need to switch the bootloader once via USB:
   1. Connect the device via USB
@@ -431,7 +426,7 @@ A yellow warning is shown in the Firmware Update tab when the service is not det
 If you want to revert to the UF2 bootloader (e.g. to use drag-and-drop USB firmware updates again):
 
 - When the UART bootloader is active, use the **Bootloader** card in the Firmware Update tab — no USB cable needed
-- After confirming, the device flashes `change-bootloader-usb.bin` and reboots automatically
+- After confirming, the device flashes `change-bootloader-usb.bin`
 - Once reverted, OTA firmware updates will not work until you re-apply the UART bootloader via USB
 
 ### Phase values showing incorrect numbers

@@ -1,3 +1,28 @@
+## What's new in v2.0.0-beta.1
+
+### Breaking change: your ESPHome device needs a new configuration
+
+- The panel no longer works with the `emontx_ha_bridge` and `emontx_updater` ESPHome components. **Reflash the ESPHome device connected to your emonPi/Tx before you update**: follow [Moving to version 2.0](https://github.com/FredM67/ha-emon-config/blob/main/MIGRATION.md), which also tells how to stay on 1.x
+- It needs Home Assistant 2026.12.0 or newer and, for now, the ESPHome development version (2027.1.0-dev or later)
+- Automations that use the `esphome.<device>_send_command` action or the `esphome.emontx_raw` / `esphome.emontx_json` events must be changed; use `emontx_config.send_command` to send a command
+
+### New: a serial port instead of the bridge
+
+- The panel talks to your emonPi/Tx through a serial port that ESPHome gives Home Assistant. Your YAML only needs one `packages:` line: `emontx.yaml` for the emonTx6 and emonPi3, `emontx-legacy.yaml` for the emonTx4, emonTx5 and emonPi2
+- Home Assistant no longer receives an event for every line of the emonPi/Tx
+- The panel finds your devices by itself, and says when one is offline or still has the old configuration
+
+### Firmware update
+
+- Flashing from the Firmware tab works as before, and Home Assistant also shows an "emonTx firmware" update for the device
+
+### Known limits
+
+- The Flash Firmware button is disabled if the panel cannot use Home Assistant's own connection
+- A panel opened while a flash is running does not show it
+- Any Home Assistant user, not only administrators, can call the `esphome.<device>_flash_emontx` action
+- `emontx_config.send_command` can only confirm a command (such as `z` then `y`) right after sending it
+
 ## What's new in v1.10.1
 
 ### The notice about version 2.0 names the two components more visibly
